@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "forge-agent-runtime"
+version = "0.1.0"
+description = "A self-evolving Python agent runtime for long-horizon software engineering"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "huiyuecs" }]
+keywords = ["agents", "llm", "mcp", "skills", "memory", "openai", "anthropic"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+  "anthropic>=0.25.0",
+  "openai>=1.0.0",
+  "python-dotenv>=1.0.0",
+  "rich>=13.0.0",
+  "tqdm>=4.66.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.6"]
+
+[project.scripts]
+forge = "forge_runtime.main:main"
+
+[project.urls]
+Repository = "https://github.com/huiyuecs/forge-agent-runtime"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/forge_runtime"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
