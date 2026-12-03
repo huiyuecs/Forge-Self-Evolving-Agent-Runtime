@@ -1,14 +1,11 @@
 {
-  "schema_version": 1,
-  "source": "Results imported from the supplied BearCode project documentation; raw trajectories were not included in the source archive.",
-  "evaluated_tasks": 665,
+  "schema_version": 2,
+  "status": "not_run",
+  "evaluated_tasks": 0,
+  "available_tasks": {
+    "GAIA": 165,
+    "HLE": 500
+  },
   "metric": "Pass@1",
-  "results": [
-    {"dataset": "GAIA", "passed": 88, "total": 165, "pass_at_1": 53.3},
-    {"dataset": "HLE", "passed": 101, "total": 500, "pass_at_1": 20.2}
-  ],
-  "ablations": [
-    {"dataset": "GAIA", "configuration": "structured autonomous memory folding enabled", "pass_at_1": 53.3},
-    {"dataset": "GAIA", "configuration": "autonomous memory folding disabled", "pass_at_1": 44.7}
-  ]
+  "results": []
 }
