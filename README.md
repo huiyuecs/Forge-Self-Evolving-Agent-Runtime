@@ -41,7 +41,7 @@ The runtime supports OpenAI-compatible and Anthropic-compatible endpoints. Permi
 
 ## Evaluate
 
-Local benchmark data belongs in `data/benchmarks/GAIA` and `data/benchmarks/HLE`. Data and generated trajectories are excluded from Git.
+The repository includes the fixed 165-task GAIA and 500-task HLE subsets under `data/benchmarks/`, with their referenced input attachments. A clone contains the inputs needed for offline preflight. Generated trajectories, credentials, and local runtime state remain excluded from Git. See [the dataset inventory](data/benchmarks/README.md) for checksums and dataset information.
 
 ```bash
 forge-eval --suite gaia-hle --output .forge/folding-eval/preflight --preflight

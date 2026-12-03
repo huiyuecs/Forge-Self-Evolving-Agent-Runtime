@@ -1,4 +1,4 @@
-"""Prepare local GAIA/HLE inputs without redistributing benchmark contents."""
+"""Prepare evaluation manifests from local GAIA/HLE inputs."""
 from __future__ import annotations
 
 import argparse

@@ -1,6 +1,6 @@
 # Forge benchmarks
 
-Forge evaluates a fixed 165-question GAIA subset and 500-question HLE subset. Local datasets are stored under `data/benchmarks/` and excluded from version control.
+Forge evaluates a fixed 165-question GAIA subset and 500-question HLE subset. The question files and referenced input attachments are versioned under `data/benchmarks/`. Their SHA-256 checksums and byte sizes are recorded in `dataset-manifest.json`. Runtime outputs remain excluded from version control.
 
 See [the evaluation guide](../docs/benchmark-evaluation.md) for setup, attachment preflight, model checks, complete runs, resume, and grading.
 

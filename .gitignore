@@ -14,8 +14,7 @@ build/
 .forge/tool-results/
 benchmark-runs/
 
-# Local benchmark datasets and runtime artifacts
-/data/benchmarks/
+# Local runtime artifacts; fixed benchmark inputs are tracked.
 .forge/folding-eval/
 .forge/plans/
 .forge/trusted-projects.json

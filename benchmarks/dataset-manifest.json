@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "datasets": {
+    "GAIA": 165,
+    "HLE": 500
+  },
+  "total_tasks": 665,
+  "input_file_count": 109,
+  "total_bytes": 25589414,
+  "files": [
+    {
+      "path": "data/benchmarks/GAIA/all.json",
+      "bytes": 247060,
+      "sha256": "50feebb878e93ff092765e53e6bc8aa025e7ecee7ce04562fb8b10066ea878b4"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/076c8171-9b3b-49b9-a477-244d2a532826.xlsx",
+      "bytes": 6171,
+      "sha256": "bf519b6a358b21d10525b5d4bc3db4594d194f7a1aed54ae91f3ff0355eb764c"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/1f975693-876d-457b-a649-393859e79bf3.mp3",
+      "bytes": 280868,
+      "sha256": "200f767e732b49efef5c05d128903ee4d2c34e66fdce7f5593ac123b2e637673"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/2b3ef98c-cc05-450b-a719-711aee40ac65.mp3",
+      "bytes": 205008,
+      "sha256": "946a5ea50e3212755b2e3d8149eb90390becbf32cfe5a9686acc0ade79bea62c"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/32102e3e-d12a-4209-9163-7b3a104efe5d.xlsx",
+      "bytes": 5558,
+      "sha256": "62d735eadebb9b0148b204659462897fd94c22d7084d42806d0e9edb8c6eee45"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/366e2f2b-8632-4ef2-81eb-bc3877489217.pdf",
+      "bytes": 53956,
+      "sha256": "3436d91663040f778b945de6df35552e5eefd54fecbfec755f599e88b841ac02"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/389793a7-ca17-4e82-81cb-2b3a2391b4b9.txt",
+      "bytes": 18,
+      "sha256": "93add29237cab5cea860ecfdf756b36d77210aa0353cd53057d4625dd7ad8570"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/3da89939-209c-4086-8520-7eb734e6b4ef.xlsx",
+      "bytes": 5873,
+      "sha256": "25fdd79e1cb9dd7ab2ca1ad4f86f192d4895bffb9c4c002aa658de2148f483fc"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/4d0aa727-86b1-406b-9b33-f870dd14a4a5.xlsx",
+      "bytes": 5623,
+      "sha256": "da626bd5d644ac953bd85200d7be897b5f07cc85684959fcba1f93404e823fa7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/4d51c4bf-4b0e-4f3d-897b-3f6687a7d9f2.xlsx",
+      "bytes": 5475,
+      "sha256": "b99c562838748f40b9d5fdb3f8c44fb0660758fc4c462629ba5456d68920dff7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/54612da3-fd56-4941-80f4-5eb82330de25.xlsx",
+      "bytes": 5623,
+      "sha256": "da626bd5d644ac953bd85200d7be897b5f07cc85684959fcba1f93404e823fa7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/5b2a14e8-6e59-479c-80e3-4696e8980152.jpg",
+      "bytes": 1738521,
+      "sha256": "6728cf8514fd71a490af02332076d3befbf11a78c958c14aaf4206db6d0a2744"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/5cfb274c-0207-4aa7-9575-6ac0bd95d9b2.xlsx",
+      "bytes": 5115,
+      "sha256": "439ea4a6a10b6121d7f386d84e69e606b073f32a6d82fad639587f98f468cf1f"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/6359a0b1-8f7b-499b-9336-840f9ab90688.png",
+      "bytes": 6161,
+      "sha256": "c42314d7d18df99117d4dd4aac0e9c8b240186b77637b4370d7444a2b72828d0"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/65afbc8a-89ca-4ad5-8d62-355bb401f61d.xlsx",
+      "bytes": 12370,
+      "sha256": "74abca35f28db62b530dbc611b5c8b3162d366d331b216191d682683d98cf617"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/67e8878b-5cef-4375-804e-e6291fdbe78a.pdf",
+      "bytes": 53956,
+      "sha256": "3436d91663040f778b945de6df35552e5eefd54fecbfec755f599e88b841ac02"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/7bd855d8-463d-4ed5-93ca-5fe35145f733.xlsx",
+      "bytes": 5285,
+      "sha256": "196b64ea8f72841cb0c4fc972ca82a28e74de926c402bb043305e12e05e012b7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f.xlsx",
+      "bytes": 5285,
+      "sha256": "196b64ea8f72841cb0c4fc972ca82a28e74de926c402bb043305e12e05e012b7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/7dd30055-0198-452e-8c25-f73dbe27dcb8.pdb",
+      "bytes": 2897856,
+      "sha256": "d900d090d97fcdbc05cd013aa08dc71e1dece50713cf8a7793eece5d276af569"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/8d46b8d6-b38a-47ff-ac74-cda14cf2d19b.csv",
+      "bytes": 13478,
+      "sha256": "e07636bd8af74260099ea2f8678e2eabbf35def579940cc76f67061ee16c06c1"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/8f80e01c-1296-4371-9486-bb3d68651a60.png",
+      "bytes": 560,
+      "sha256": "b237c83fcef478c7fc38ae1ff6b02aca770ad4ccfa2723c95039767932bc6930"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/9318445f-fe6a-4e1b-acbf-c68228c9906a.png",
+      "bytes": 133568,
+      "sha256": "66556e6fcc8f881d57f8a97564932eccae691076e82fa07aaa38c9f94f4c2cf0"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/99c9cc74-fdc8-46c6-8f8d-3ce2d3bfeea3.mp3",
+      "bytes": 179304,
+      "sha256": "b218c951c1f888f0bbe6f46c080f57afc7c9348fffc7ba4da35749ff1e2ac40f"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/9b54f9d9-35ee-4a14-b62f-d130ea00317f.zip",
+      "bytes": 441,
+      "sha256": "09fe4d75361d4f00682cd580f122376a381881af6e809c8b6b0f4224fd3a588f"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/a3fbeb63-0e8c-4a11-bff6-0e3b484c3e9c.pptx",
+      "bytes": 388996,
+      "sha256": "0487ecc2323124b56381e11f47ccc75534ed6c841671b39a0de8b86216213d76"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/b2c257e0-3ad7-4f05-b8e3-d9da973be36e.jpg",
+      "bytes": 3597860,
+      "sha256": "69f31ac292cad53e989e7785a4fc554c0520c53a512c98874563fd2d951d231a"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/b7f857e4-d8aa-4387-af2a-0e844df5b9d8.png",
+      "bytes": 23217,
+      "sha256": "9fd0ed25a71bf9ae1d4aa5454bafd3a92276950a977bafb0abe3c45968e04d51"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/bec74516-02fc-48dc-b202-55e78d0e17cf.jsonld",
+      "bytes": 270,
+      "sha256": "ca32cc2bafb838161362cc455a577e9df459a1a9b0ad9e0015ef12ef6c43fac7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/bfcd99e1-0690-4b53-a85c-0174a8629083.zip",
+      "bytes": 162769,
+      "sha256": "5bf1a7e3bfa9cb9b65c73803323eb574043297680890a842685430ead3573d36"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/c526d8d6-5987-4da9-b24c-83466fa172f3.xlsx",
+      "bytes": 12235,
+      "sha256": "41e162f0bfeb2a444933fe6e0ed04b45f6d31bf2eddb4934ad1f8e643fcd005f"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/cca530fc-4052-43b2-b130-b30968d8aa44.png",
+      "bytes": 63080,
+      "sha256": "daaa417b9746471ec313c3233bb63175908d49de0859b5bce99431392e45efd8"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/cca70ce6-1952-45d2-acd4-80c903b0bc49.png",
+      "bytes": 37639,
+      "sha256": "7025514d2c11ec0bcc04a85b414f922427e5757652e0f232d389387727049851"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/cffe0e32-c9a6-4c52-9877-78ceb4aaa9fb.docx",
+      "bytes": 17525,
+      "sha256": "3aff9bb070e1636e5c4d9095fd1fc893bc01a6cff04d3f81d8b534f95419adfc"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/d8152ad6-e4d5-4c12-8bb7-8d57dc10c6de.png",
+      "bytes": 21240,
+      "sha256": "6c4a2fe2a98c848b40fee3b77c5f9dcb0cb5734210371ae6e73cfd3c04a47297"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/da52d699-e8d2-4dc5-9191-a2199e0b6a9b.xlsx",
+      "bytes": 5452,
+      "sha256": "2e206df1e29c9039795cec09873c918e5625a89ca0c5d427ea1ed405306df9b0"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/df6561b2-7ee5-4540-baab-5095f742716a.png",
+      "bytes": 16447,
+      "sha256": "a616e6a1adddb4eb6bd9d54f7bb7b0d6e5e99b024f12388ae2188a1a37f1e378"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/e9a2c537-8232-4c3f-85b0-b52de6bcba99.pdf",
+      "bytes": 64453,
+      "sha256": "754d88b4edf7ac490263f1bc1987bbb26f84df444d05317e69b5a2874e321dc2"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/edd4d4f2-1a58-45c4-b038-67337af4e029.xlsx",
+      "bytes": 5623,
+      "sha256": "da626bd5d644ac953bd85200d7be897b5f07cc85684959fcba1f93404e823fa7"
+    },
+    {
+      "path": "data/benchmarks/GAIA/files/f918266a-b3e0-4914-865d-4faa564f1aef.py",
+      "bytes": 698,
+      "sha256": "2f0d982c5335a361b5962e906f61307d27232bdbc9da57372742da3d388379d9"
+    },
+    {
+      "path": "data/benchmarks/HLE/all_500.json",
+      "bytes": 1582669,
+      "sha256": "be2d96ebd1214edc0c4e73e07b608cf6ae6ca7edc099e26846c6cc35f9f5b1bf"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6687ffb1091058ff19128813.png",
+      "bytes": 74454,
+      "sha256": "16a3ad908ea2ecbe06f4c28f1480b25213f388bd987e68367b67c70f12cc3146"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66e932f00bd16d40d4bc4d81.png",
+      "bytes": 13242,
+      "sha256": "88fae1cf918316c3f2a00c79e9c7acc911a9b1155010072c892031e0eb174644"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66eb4602d4b21d010e93bbb9.png",
+      "bytes": 628026,
+      "sha256": "84f9d66e79cce1ed068d59c954260b21f18708547182843e4cda80924b1493f3"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66ec89f3f215bf00d749dc21.png",
+      "bytes": 1282,
+      "sha256": "93ce47fe4fb4ffe5a1bd34f3d6f99759f5240d37366b20fcac39d8ea5b7dc130"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66f042e57cd17eb270eb9ccb.png",
+      "bytes": 120755,
+      "sha256": "3dcf7b55e07d8504083bfd6aea3f707f9829c172e352dbb9ea8c5219af362d89"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66f1b940f8bb4425f74e4299.png",
+      "bytes": 743759,
+      "sha256": "95284abe616812850b3854bb0d75b82b743404700ae693b9bfb0d98b23f74658"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66f88d96e4deeaf4670af95d.png",
+      "bytes": 37502,
+      "sha256": "d73db0ecd4bcb2fc5808be8faf244d354278fb762e9c31b47673a3f502d1752c"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66f9b34f57eb54e8772c53a7.png",
+      "bytes": 118571,
+      "sha256": "1974fcb75be7e2a82717f8560bbfec0f114c9f5e9acd2d75d9bdc42308197c36"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66fc1cc8c935ad838247482b.png",
+      "bytes": 167633,
+      "sha256": "a7c17b1eb77f5d1a3314c1398f70ad4e4608767d9de929d63e276353f92b7fcd"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66fc7aff818e0b579ee95856.png",
+      "bytes": 82337,
+      "sha256": "b2673c02ad91065120b79ecba2ee70e5f7fba417d9063d7db0830d1de86cc334"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66fc7ed699d3b5d0fbbad745.png",
+      "bytes": 252264,
+      "sha256": "d1f6c7ed26ec7891c9bb3c2b57dd012ff0af23e8ccf3cfa6f6bcad5f5b54e60f"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66fdbcc4127bbd403ef13582.png",
+      "bytes": 10719,
+      "sha256": "4f6d50a1ce0b6202797914b7487c8672366cc32f875ff2a02fad2749b417015f"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_66fe998c6a6869f258841e99.png",
+      "bytes": 135632,
+      "sha256": "566c9e0f1538e5d431393fd9715ebb3842e0d31604fa364e4accbeefbc3c1370"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6700fe18dcd877e17dbc6c26.png",
+      "bytes": 47530,
+      "sha256": "627630eef9aa2498dba571886bab68fc1e745ef3fbc88992b9529c64610e1448"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_670127746c7d6577be41c989.png",
+      "bytes": 276816,
+      "sha256": "d7c13acf425a0b8b8b9e7967a25f0a174af2d976062e99b63c78ac45b9c6dc37"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67029d8de7ea2ce5def2f39f.png",
+      "bytes": 251380,
+      "sha256": "f05bf729fc9300a27cd6a4e585bc6c42fd380eff9d36d8eba993ef9a3f00073d"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67042519cf3319115ca0c555.png",
+      "bytes": 32528,
+      "sha256": "5a05771d897011af703d86c0792449bc1d0d9142809b979d43964e7001491c78"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6706f8e219290a54d9b5b56e.png",
+      "bytes": 152129,
+      "sha256": "76de95d4f4ef5ef372159c7e8acfc13aa0ec3a622d4cc7e3dbbac37286b14c50"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6709c89f2d7ed3720d4b2b61.png",
+      "bytes": 272370,
+      "sha256": "47b55091b1f9e143fd91ebf0a7a007341d156336e3334383d3173752183898c5"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_670ac833100f122e792a23af.png",
+      "bytes": 2187,
+      "sha256": "3c82038b62d66df59f4332100913e3002e8d3f31c4d4263f6ffcb98dd847b815"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_670b2be8daac77037b0e67ba.png",
+      "bytes": 9359,
+      "sha256": "954a10f18c7cc41903d9c1219324d440a543c29573d185496c339cc06483195c"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_670ed43a812a31dfae9bf344.png",
+      "bytes": 17946,
+      "sha256": "3100b7206b08547fb3339106569e6dcbb405d57b4cb8a7a20ac00e3610701624"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_670f2b7eeab97e29672ae77f.png",
+      "bytes": 115255,
+      "sha256": "2dad7c41205546c4714c94251c416a5e061a263cb3ecf97ae385ea915512f3ca"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6712cb17bd5e662205bd00c0.png",
+      "bytes": 24576,
+      "sha256": "e177e12922321c310c0e9c22de01d34dc3a863d0c4d088d1ee07d28c4ea9d46a"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6713e7a2ab68083faeb3fc70.png",
+      "bytes": 52225,
+      "sha256": "329e114f5d5e1a9aa38b94c3903fcd81fc787b58e6ac57d347dfbda79de43b4b"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67145aa4f41c5b1591376d26.png",
+      "bytes": 64580,
+      "sha256": "fe1bdb5ba172af2b898b03bf537209b615c1599cf474dd0f133bb2efa730ba05"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6715a3ff81c3e7e7c65b2e0c.png",
+      "bytes": 9919,
+      "sha256": "df74dcc93cbc4184c2e131cffe4b6b090603d3db8e9666bdcfb1445dcd224059"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67161821736eae9fe5949bd2.png",
+      "bytes": 121033,
+      "sha256": "f00290668f8460f6ee35ed4853add577f4f44fe23eeb5a9c2073f1804ea16312"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6717a000d1f6e4b18387d6c8.png",
+      "bytes": 149844,
+      "sha256": "223d0f5d6a9485ae3f01ba44ee36bc9812cb28cf12f841ef121514d2e0d60882"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_671ba37748e8f0ee7ea87318.png",
+      "bytes": 193668,
+      "sha256": "a79d7febe630c3805d93101d4f079a1142e1299d4a9b63f9d33634387657a22a"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_671e8d8879b410d671a7d702.png",
+      "bytes": 180834,
+      "sha256": "592f41f3c795d5a9923285495075fde5df7293478b17c346f96ef403a892f72b"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_671ec12aa695a5847b48c38d.png",
+      "bytes": 1018251,
+      "sha256": "9584e922e94792155d60e615ce08aa323b1a148ccfb7809cfce71a4010a4306f"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_671edddb6edc2afd69958943.png",
+      "bytes": 288238,
+      "sha256": "949c38960c7068e87f2bf40a4731616829658205406df8f6db57bf4b71b5825c"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_671f2ef26e387421216121c3.png",
+      "bytes": 52865,
+      "sha256": "6628d2cf7c0ab74175cb207a534ea432b4c9a574cd415687841d1dd6c640e56f"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672008fbc069a3895d1114d6.png",
+      "bytes": 182180,
+      "sha256": "44cadfaf71093d8a486d722968fd4f541c011f5a1e4e188f2771bf13a7d6f0e6"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67200b2f79e871b075407673.png",
+      "bytes": 270121,
+      "sha256": "aaef9f0e55fb6fb4fd880b4b39e2c36154bab5f826343cd6e6934d56f45cea21"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672011cd74329cbaaf1fba33.png",
+      "bytes": 85068,
+      "sha256": "7a80e2eb720c38bb14755c6308c0688ed10b40953e4f66be09d2b77058256a33"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67211971d9397a0c64dba82a.png",
+      "bytes": 177821,
+      "sha256": "301f5bd8da995ca343b735abb030af9f5fa6f07418cf43f57cfd743257a05094"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67219bfaa8cd9fb6c1e25d6d.png",
+      "bytes": 84687,
+      "sha256": "16359c7b2b1d4f9cdf6829409de6d6b954628a0cd23bb30ff04ec160802927ce"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6724fa2d262cac26e3c38364.png",
+      "bytes": 33936,
+      "sha256": "ea50cb1ea2bb84b6fd1af4f3ee4b2a3ec038836af7e854510b372943b3777411"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672502cc7cf2342075ca0646.png",
+      "bytes": 204226,
+      "sha256": "a9025cca8ca82c36a721e41437766e2be84b6249367a2c4f7cbd7a7633d7e9f2"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67254dd75a5d8bd3890203c6.png",
+      "bytes": 144739,
+      "sha256": "e3fd207867a170671ceb8635e2be6cbef03a84ce8c7c9b873a363586a82adb75"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67255d1e100c04e9bad57694.png",
+      "bytes": 29341,
+      "sha256": "530047ba44c0c78aa086b2f0ddb83ec3edcfd2da695556c6725df6baf0a7fd98"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67256aab1f67ae0874429a7c.png",
+      "bytes": 589151,
+      "sha256": "008533e34f3153ccd20f36e4269d13392471db559999dc1374088a759913c0f6"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6725735924e0012c5eb7c4d7.png",
+      "bytes": 267626,
+      "sha256": "a0b48d6bc353c75ba0c10ab80141f0ecc1cc7d8f35d08ef83373ff881fbd40f8"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672578eb24e0012c5eb7c4ea.png",
+      "bytes": 206322,
+      "sha256": "0f416be2eec7653bd2391c223441b87e30b54085367aa309066e75c43267e31b"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6728cb3e2008c845d3e7e4d4.png",
+      "bytes": 293715,
+      "sha256": "6fb3bebaed947d99d357a8fdfac30b4bc325befea45a7d74e99c1dee7f8d0a84"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672a4e1a302a8fb5c07434bd.png",
+      "bytes": 107300,
+      "sha256": "b3efb41b4511f6a47d7dc68684505d706785fe287d03c62bd06278e6ba9cb761"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_672d01f582086e7db5570f4e.png",
+      "bytes": 40047,
+      "sha256": "550b92aedd2c9a08671d5f19c461c4d4314dd030f688131189a458e84544abd4"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67313dec45edd6d926b19c53.png",
+      "bytes": 1346492,
+      "sha256": "f20783ad20f2adc2dbb6ef8dd93a7b951533345d774795676d2075ffce8a82d0"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6734c30b0e1b25db0db98ad5.png",
+      "bytes": 177894,
+      "sha256": "e3fd4f21425bc11201fe3c5a2b86925c8fcc8b3fbe407b44b3a4cae13e9836f3"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6734d9c868c0043c3c23a8dd.png",
+      "bytes": 82617,
+      "sha256": "ef53da613a9baa8ae56bbf5b9b49b788b03ae86b2031d80d4ea521cd9d413fb5"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_67350ec69077b07d4e32c17a.png",
+      "bytes": 133658,
+      "sha256": "d9ac78f3cae1e2ddc1a8a63044d7888263f59784bfd82cc414780bf07dbbc4aa"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_673617895f0b0b9b83ff36f4.png",
+      "bytes": 4188,
+      "sha256": "38e2d876feeec33aaf474263c6bd81ecfabce6b7b0bdf845f25b63727ece26dc"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6736f46694e6cfc37bdae690.png",
+      "bytes": 24067,
+      "sha256": "5aeb94e9430d7677ff93dfa24937ab99d9d1144caf71df6ab43f0f3ff50e761b"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6738d83df02fdab01eba410c.png",
+      "bytes": 8651,
+      "sha256": "190e77690d9cded21ca15d1d0a62915761abc5a6d8e71c962aa79ec4ef1545aa"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6739114c41c297471963ef95.png",
+      "bytes": 167843,
+      "sha256": "a3f5e423d514b4549f5d97564af9bbc0d3825ae874272761b123bc7c7a62e6d2"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_673cd3d23bf58b7313fdcfef.png",
+      "bytes": 109134,
+      "sha256": "7cfd0476dc3243382552a92beec5285da2bb84b4106379dfabe17b964c5ca79e"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_674300b3d5209073dd13ec2a.png",
+      "bytes": 246727,
+      "sha256": "6e272c43a286d67eb9f753113e38ba522526fec2405f77f78d504499b9ccb4d7"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_675407879744e5be6fabc0d5.png",
+      "bytes": 9789,
+      "sha256": "83f0de1da7e68d27211defe3ad1351d2251f8f76b480be6d8228234558923bf0"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_675853c6101f66905f003073.png",
+      "bytes": 82386,
+      "sha256": "fdd5bb212ddddd883e2bc860d4e9923393ce457e43815a59577a2bd7fdf3680c"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_676762beff30b300db258691.png",
+      "bytes": 619182,
+      "sha256": "189f90cd54861815731023f6bf064060d4bbd0e8c1527e3b43c71ff8af44fdcd"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_676c874f5c701c0c4e517354.png",
+      "bytes": 321115,
+      "sha256": "c0ceb912d292d5dd8e1509a0ebcf489cd7ea342bab7d7616cdbe3e337f0e8e18"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_676dd54cfec7cef1e3bbe74d.png",
+      "bytes": 735102,
+      "sha256": "66057aaa870d83304450b8cbee4c5fe1c1176326eda066a2d38949fa1653adbc"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_676ec0aec55ebb76b35c2acb.png",
+      "bytes": 138583,
+      "sha256": "69c3617fc0ed0cd26e717d01ed922e3374409b3b54792ab93ba11309217dcaa0"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_676f30b2c0f9a20a47cd3211.png",
+      "bytes": 281669,
+      "sha256": "0ca3675912dcedd9998ab671ae94c7cf9afc0aa157e57318edff393a3ba29419"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_6778bdd88f6679541aac6b6a.png",
+      "bytes": 86520,
+      "sha256": "ae7b926a83ef5a828141aba361f267ccb9c918f270c7cde15022b4d34ab46cbd"
+    },
+    {
+      "path": "data/benchmarks/HLE/images/image_678015cd8bee77921a5c0389.png",
+      "bytes": 704253,
+      "sha256": "c1364211b915bd99094c84f37bfe1db995800028d20e36fc68e1d9c6b965cdb1"
+    },
+    {
+      "path": "data/benchmarks/folding_eval_smoke.jsonl",
+      "bytes": 249,
+      "sha256": "c8bdc552fc25166eb815b50741d84528e3a73fdaef2ad084454d728a8ef034a2"
+    }
+  ]
+}
