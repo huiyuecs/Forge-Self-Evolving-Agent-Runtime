@@ -1,9 +1,12 @@
-# Benchmark results
+# Forge benchmarks
 
-The checked-in summary in `results.json` records the 665-task GAIA/HLE evaluation described in the supplied project documentation:
+Forge evaluates a fixed 165-question GAIA subset and 500-question HLE subset. Local datasets are stored under `data/benchmarks/` and excluded from version control.
 
-- GAIA: 88/165, 53.3% Pass@1
-- HLE: 101/500, 20.2% Pass@1
-- GAIA without autonomous memory folding: 44.7% Pass@1
+See [the evaluation guide](../docs/benchmark-evaluation.md) for setup, attachment preflight, model checks, complete runs, resume, and grading.
 
-Provenance matters: the source archive contained processed benchmark data and written aggregate results, but no complete set of raw per-task trajectories that could independently reproduce all three numbers. The repository therefore labels these as imported project results rather than claiming they were rerun during repository preparation. Do not commit licensed benchmark datasets or model credentials.
+```bash
+forge-eval --suite gaia-hle --output .forge/folding-eval/preflight --preflight
+forge-eval --suite gaia-hle --conditions fold_on --output .forge/folding-eval/full-001
+```
+
+`results.json` contains measured results only. It remains empty until model execution and grading have completed. Failed and pending tasks remain in fixed selected-task denominators. Reports identify the model, runtime configuration, code hashes and input hashes.
