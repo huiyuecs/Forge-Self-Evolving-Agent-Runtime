@@ -1,10 +1,82 @@
-# Forge
+# Forge — Self-Evolving Agent Runtime
 
-Forge is an agent runtime and evaluation platform for long-horizon tasks. It combines permissioned tool execution, persistent sessions, structured memory folding, Skills, MCP integration, sub-agents, and a local Web workspace.
+**A Python runtime for tool-using agents, with permissioned execution, persistent memory, reusable skills, and auditable long-horizon evaluation.**
 
-[Try the public Demo Showcase](https://forge-huiyuecs.goforreal-1179.chatgpt.site) — interactive English examples, no model account required.
+Python · OpenAI-compatible / Anthropic-compatible APIs · MCP · Structured context folding · Skill evolution · Multimodal evaluation · Local Web workspace
 
-## Start the workspace
+**[Open the public Demo Showcase](https://forge-huiyuecs.goforreal-1179.chatgpt.site)** · [Run the workspace](docs/workspace-operations.md) · [Evaluation guide](docs/benchmark-evaluation.md) · [Benchmark inputs](data/benchmarks/README.md) · [Interface gallery](#interface-gallery)
+
+![Forge agent task walkthrough — authored example](docs/screenshots/workspace.jpg)
+
+## What the project demonstrates
+
+- **Tool execution with review boundaries:** inspect tool arguments/results, approve mutations, and preserve conversation state across sessions.
+- **Long-horizon context management:** staged tool-output reduction, structured memory folding, file-backed recall, and inspectable task state.
+- **Reusable behavior:** skills, isolated candidate updates, replay evaluation, and explicit publication decisions.
+- **Extensible execution:** MCP tool discovery, scoped subagents, and OpenAI/Anthropic-compatible model interfaces.
+- **Auditable evaluation:** isolated task workspaces, images and document attachments, resumable attempts, frozen inputs, per-task traces, and independent grading.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    CLI[CLI] --> Runtime[Agent runtime]
+    Web[Local Web workspace] --> Runtime
+    Runtime --> Model[Configured model provider]
+    Runtime --> Gate[Permission and plan controls]
+    Gate --> Tools[File / shell / scoped tools]
+    Gate --> MCP[MCP integrations]
+    Gate --> Sub[Subagents]
+    Runtime --> Context[Context budget and structured folding]
+    Context --> Session[(Persistent sessions)]
+    Runtime <--> Memory[(Project memory)]
+    Runtime --> Skills[Skill discovery and invocation]
+    Skills --> Candidate[Isolated candidate review]
+    Candidate --> Replay[Replay evaluation / publication decision]
+    Inputs[Versioned GAIA / HLE subset] --> Eval[Isolated evaluator]
+    Eval --> Runtime
+    Eval --> Media[Image / PDF / spreadsheet / document / audio handling]
+    Eval --> Trace[(Answers and per-task traces)]
+    Trace --> Grade[Independent grading]
+    Demo[Public static showcase] -. authored fixtures only .-> Browser[Browser walkthrough / no model calls]
+```
+
+The public showcase is a separate static presentation. Its examples never become live session history, installed skills, project memory, or benchmark results.
+
+## Implementation and evidence
+
+The local runtime, Web workspace, media preparation, resume/grading tools, and offline regression suites are implemented. A valid model endpoint is needed for live agent tasks; full 665-task execution and grading remain pending. No historical accuracy claim is presented as a reproduced result.
+
+The repository includes **165 GAIA tasks + 500 HLE tasks**, their **106 referenced input attachments**, and a separate folding smoke fixture. Original input checksums are recorded in [the dataset manifest](benchmarks/dataset-manifest.json). Offline preflight validates local media without calling a model. Dataset terms remain separate from the runtime's code license.
+
+[Current benchmark status](benchmarks/results.json) · [Evaluation design and commands](docs/benchmark-evaluation.md)
+
+## Interface gallery
+
+These screenshots show the public **Demo Showcase**, using visibly labeled authored examples. The local live workspace instead displays actual runs, skills, and memory; it can remain empty until tasks have been executed.
+
+<details>
+<summary><strong>Skills — inspect reusable instructions and a pending candidate</strong></summary>
+
+![Sample skills and candidate review](docs/screenshots/skills.jpg)
+
+</details>
+
+<details>
+<summary><strong>Memory — inspect example preferences and project context</strong></summary>
+
+![Sample project memory](docs/screenshots/memory.jpg)
+
+</details>
+
+<details>
+<summary><strong>Evaluations — dataset scope, readiness steps, and explicit pending results</strong></summary>
+
+![Evaluation readiness — no benchmark score claimed](docs/screenshots/evaluations.jpg)
+
+</details>
+
+## Quick start
 
 Python 3.11+:
 
@@ -16,55 +88,32 @@ cp .env.example .env
 forge-web
 ```
 
-Open `http://127.0.0.1:8765`. The workspace can be opened before a model is configured. Set a valid model endpoint in `.env` to execute tasks.
-
-The workspace includes conversations, streamed execution events, tool approvals, session history, Skills, memory, and evaluation reports. It uses a local HTTP service and serves its own frontend assets; a separate frontend build is not required.
-
-## Two presentation modes
-
-- **Demo Showcase** at `http://127.0.0.1:8765/demo.html`: interactive, authored examples of repository review, attachment research, and skill refinement. Inspect sample tool steps, skills, and memories without a model connection. No API calls or runtime writes occur. All examples are labeled; there are no sample accuracy claims.
-- **Live Workspace** at `http://127.0.0.1:8765/`: actual sessions, installed skills, project memories, and recorded evaluations. Empty sections mean no corresponding records exist yet. Configuring a model enables execution; provider charges may apply when tasks run. Browsing existing records does not call the model.
-
-Both modes link to each other. Demo fixtures live in `web/demo-data.mjs` and are never loaded into the runtime's memory, skill, session, or benchmark stores.
-
-Export the standalone public demo with `python scripts/export_demo.py --output dist/demo`. Serve the generated directory with any static host. The export replaces local runtime links with the GitHub repository and includes only five static assets. It needs no environment variables or backend. Use a new, empty output directory for each export.
-
-## Run from the terminal
+Open `http://127.0.0.1:8765`. Configure one model provider in `.env` for execution. Secrets stay on the local server; do not commit them. The interface can be browsed without a model. Application-level tool permissions are not an operating-system sandbox.
 
 ```bash
-forge --help
 forge --plan "Inspect this project and propose a plan"
 forge --resume
-```
-
-The runtime supports OpenAI-compatible and Anthropic-compatible endpoints. Permission modes cover per-operation confirmation, read-only planning, automatic edit approval, and unattended denial. These controls are application-level permissions, not an operating-system sandbox.
-
-## Evaluate
-
-The repository includes the fixed 165-task GAIA and 500-task HLE subsets under `data/benchmarks/`, with their referenced input attachments. A clone contains the inputs needed for offline preflight. Generated trajectories, credentials, and local runtime state remain excluded from Git. See [the dataset inventory](data/benchmarks/README.md) for checksums and dataset information.
-
-```bash
 forge-eval --suite gaia-hle --output .forge/folding-eval/preflight --preflight
-forge-eval --suite gaia-hle --conditions fold_on --output .forge/folding-eval/full-001
 ```
 
-The evaluation pipeline handles image inputs, PDF pages, spreadsheets, Word documents, presentations, ZIP archives and configured audio transcription. It isolates task inputs, records full trajectories, supports interruption recovery, and separates task accuracy from folding diagnostics.
-
-Model, audio, search and judge endpoints require separate live checks. Model-service billing depends on the chosen provider or local execution setup. Benchmark results remain pending until actual runs and grading are complete.
-
-[Evaluation guide](docs/benchmark-evaluation.md)
-
-## Validate
+## Validation and reproducibility
 
 ```bash
 python -m pytest -q
 node --test src/forge_runtime/web/tests/*.test.mjs
 ```
 
-## Project layout
+Offline tests and media preflight do not make paid model calls. Full execution additionally needs working vision, search, and audio endpoints; HLE semantic grading is explicitly invoked. [The guide](docs/benchmark-evaluation.md) covers checks, full runs, resume invariants, cost estimates, and grading. Benchmark outputs remain separate from the public sample walkthrough.
 
-- `src/forge_runtime/engine/`: runtime, Web API, memory, Skills, MCP and evaluation
-- `src/forge_runtime/web/`: Web workspace assets
-- `tests/engine/`: runtime and evaluation regression tests
-- `benchmarks/`: benchmark status and instructions
-- `docs/`: operation and evaluation guides
+## Project map
+
+- `src/forge_runtime/engine/`: agent, tools, sessions, memory, skills, Web API, and evaluation.
+- `src/forge_runtime/web/`: shared local UI and standalone demo assets.
+- `data/benchmarks/`: versioned question subset and original input attachments.
+- `benchmarks/`: dataset hashes and measured-result status.
+- `tests/`: runtime, reliability, media, grading, and UI regression suites.
+- `docs/`: operations, evaluation guide, and interface screenshots.
+
+Code, tests, frontend, documentation, and the fixed benchmark inputs are versioned. API keys, `.venv`, live session/memory state, model traces, and build outputs are intentionally excluded.
+
+Related projects: [Forge Control Plane](https://github.com/huiyuecs/forge-control-plane) · [CloudScaleTrade](https://github.com/huiyuecs/cloudscaletrade-java)
