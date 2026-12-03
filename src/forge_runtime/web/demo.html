@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>Forge · Demo Showcase</title>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/demo.css">
+  <script type="module" src="/demo.mjs"></script>
+</head>
+<body class="demo-body">
+  <div class="demo-shell">
+    <aside class="demo-sidebar">
+      <a class="wordmark" href="/demo.html">Forge<span class="brand-note">Agent Runtime & Evaluation</span></a>
+      <div class="demo-version">Demo Showcase<span>Authored examples</span></div>
+      <nav class="primary-nav" aria-label="Showcase navigation">
+        <button class="nav-item active" data-view="workspace">Workspace</button>
+        <button class="nav-item" data-view="skills">Skills</button>
+        <button class="nav-item" data-view="memory">Memory</button>
+        <button class="nav-item" data-view="evaluation">Evaluations</button>
+      </nav>
+      <div class="demo-side-note">Explore the workflow.<br>Inspect every boundary.<br>No model connection needed.</div>
+      <a class="button secondary demo-live" href="/">Open Live Workspace</a>
+    </aside>
+    <main class="demo-main">
+      <header class="demo-topbar"><span>Forge / <strong id="view-name">Workspace</strong></span><span class="table-tag amber">DEMO · SAMPLE DATA</span></header>
+      <div class="demo-notice">Illustrative tasks, tool outputs, skills, and memories. No model calls, file changes, or benchmark scores. <a href="/">View real runtime data</a></div>
+      <div id="demo-content" class="demo-content"></div>
+    </main>
+  </div>
+  <dialog id="sample-detail"><div class="dialog-heading"><h2 id="sample-title"></h2><button class="button secondary" id="close-sample">Close</button></div><div class="detail-body" id="sample-body"></div></dialog>
+</body>
+</html>

@@ -1,0 +1,50 @@
+.demo-body { font-size:16px; }
+.demo-shell { display:grid;grid-template-columns:224px minmax(0,1fr);height:100dvh; }
+.demo-sidebar { display:flex;flex-direction:column;padding:28px 14px;background:var(--sidebar);border-right:1px solid var(--border); }
+.demo-version { margin:0 10px 24px;padding:14px 0;border-top:1px solid var(--border);font-size:14px;color:var(--amber); }
+.demo-version span { display:block;font-size:14px;color:var(--muted); }
+.demo-sidebar .nav-item { font-size:16px; }
+.demo-side-note { margin:auto 12px 24px;color:var(--muted);font-size:14px; }
+.demo-live { text-align:center;font-size:14px; }
+.demo-main { min-width:0;overflow:auto; }
+.demo-topbar { display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:65px;padding:16px 32px;border-bottom:1px solid var(--border);font-size:14px;color:var(--muted); }
+.demo-topbar strong { color:var(--text);font-weight:500; }
+.demo-notice { background:var(--amber-soft);padding:13px 32px;border-bottom:1px solid var(--border);font-size:14px;color:var(--muted); }
+.demo-notice a { margin-left:8px; }
+.demo-content { max-width:1320px;margin:auto;padding:40px 32px; }
+.demo-content h1 { font:600 clamp(28px,3vw,40px)/1.2 var(--display);letter-spacing:-1px;margin:12px 0; }
+.demo-subtitle { color:var(--muted);max-width:760px;margin-bottom:28px; }
+.scenario-tabs { display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px; }
+.scenario-tabs .button,.step-controls .button { font-size:14px; }
+.demo-grid { display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:start; }
+.demo-card { background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;padding:24px;min-width:0; }
+.demo-card h2 { font:600 21px/1.35 var(--display);margin:12px 0; }
+.demo-card h3 { font-size:14px;color:var(--muted);margin:24px 0 8px; }
+.demo-card p { color:var(--muted);font-size:16px; }
+.demo-card pre { font:14px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:8px;background:var(--sidebar);border:1px solid var(--border); }
+.demo-card .table-tag,.demo-topbar .table-tag { font-size:12px; }
+.trace-list { display:grid;gap:8px;margin-top:26px; }
+.trace-step { display:flex;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:8px;text-align:left;padding:14px;font-size:14px; }
+.trace-step.selected { border-color:var(--amber);background:var(--amber-soft); }
+.trace-number { color:var(--amber);font:14px var(--mono); }
+.trace-step small { display:block;color:var(--muted);font:12px var(--mono);margin-top:4px; }
+.trace-step > span:last-child { margin-left:auto;font-size:12px;color:var(--muted); }
+.demo-outcome { border-top:1px solid var(--border);padding-top:22px;margin-top:24px; }
+.demo-outcome p { margin-top:8px; }
+.step-controls { display:flex;justify-content:space-between;margin-top:32px; }
+.demo-library,.demo-metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:24px; }
+.library-card { text-align:left; }
+.library-card:hover { border-color:var(--amber);background:var(--surface); }
+.demo-inspect { display:block;color:var(--amber);margin-top:24px;font-size:14px; }
+.candidate-example { margin-top:24px; }
+.demo-metrics { margin-bottom:24px; }
+.demo-metrics span { color:var(--muted);font-size:14px; }
+.demo-metrics strong { display:block;font-size:32px;font-weight:500;margin:8px 0; }
+.demo-metrics p { font-size:14px; }
+.evaluation-flow { padding-left:24px; }
+.evaluation-flow li { padding:12px; }
+#sample-body { font-size:16px;white-space:pre-wrap; }
+@media(max-width:960px) { .demo-grid { grid-template-columns:1fr; }.demo-library,.demo-metrics { grid-template-columns:1fr; } }
+@media(max-width:680px) {
+ .demo-shell { display:block;height:100dvh;overflow:auto; }.demo-sidebar { padding:20px;border-right:0;border-bottom:1px solid var(--border); }.demo-sidebar .wordmark { margin:0 0 12px; }.demo-version,.demo-side-note { display:none; }.demo-sidebar .primary-nav { flex-direction:row;flex-wrap:wrap; }.demo-sidebar .nav-item { width:auto;font-size:14px;padding:8px; }.demo-live { margin-top:12px; }.demo-main { overflow:visible; }.demo-content { padding:28px 18px; }.demo-topbar,.demo-notice { padding:14px 18px; }.demo-topbar { flex-wrap:wrap;gap:8px; }.demo-card { padding:20px; }
+}
