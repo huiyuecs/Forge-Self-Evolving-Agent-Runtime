@@ -1,0 +1,451 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .frontmatter import parse_frontmatter
+from .skill_evolution import (
+    create_skill_file,
+    evolve_skill_file,
+    format_skill_stats,
+    record_online_skill_provenance,
+    record_skill_feedback,
+    record_skill_invocation,
+    record_skill_usage_judgments,
+)
+
+
+@dataclass
+class SkillDefinition:
+    # Unified skill representation parsed from SKILL.md frontmatter and body.
+    name: str
+    description: str
+    when_to_use: str | None = None
+    allowed_tools: list[str] | None = None
+    user_invocable: bool = True
+    context: str = "inline"  # "inline" or "fork"
+    prompt_template: str = ""
+    source: str = "project"  # "project" or "user"
+    skill_dir: str = ""
+
+
+# Scan skills on first access and cache them; restart or reset after edits.
+_cached_skills: list[SkillDefinition] | None = None
+_cached_skill_signature = None
+
+
+def execute_skill(skill_name:str, args:object)-> dict | None:
+    # Resolve the named skill and return its prompt and execution configuration.
+    skill = get_skill_by_name(skill_name)
+    if not skill:
+        return None
+
+    record_skill_invocation(
+        skill_name=skill.name,
+        source=skill.source,
+        context=skill.context,
+        args=args,
+    )
+
+    return {
+        "prompt": resolve_skill_prompt(skill, args),
+        "allowed_tools": skill.allowed_tools,
+        "context": skill.context,
+        "source": skill.source,
+        "skill_dir": skill.skill_dir,
+    }
+
+
+
+def resolve_skill_prompt(skill: SkillDefinition, args: object) -> str:
+    import re
+    prompt = skill.prompt_template
+    # Substitute $ARGUMENTS or ${ARGUMENTS} in the skill body.
+    prompt = re.sub(r"\$ARGUMENTS|\$\{ARGUMENTS\}", lambda _: str(args or ""), prompt)
+    # Allow skills to reference their own directory, including references and scripts.
+    prompt = prompt.replace("${CLAUDE_SKILL_DIR}", skill.skill_dir)
+    return prompt
+
+def get_skill_by_name(skill_name:str)->SkillDefinition | None:
+    # Resolve names from frontmatter, falling back to the directory name.
+    for s in discover_skills():
+        if s.name == skill_name:
+            return s
+    return None
+
+def discover_skills() -> list[SkillDefinition]:
+    global _cached_skills, _cached_skill_signature
+    roots = [Path.home() / ".forge" / "skills", Path.cwd() / ".forge" / "skills"]
+    signature = []
+    for root in roots:
+        for path in sorted(root.glob("*/SKILL.md")):
+            try:
+                info = path.stat()
+                signature.append((str(path.resolve()), info.st_mtime_ns, info.st_size, info.st_ino))
+            except OSError:
+                continue
+    signature = (str(Path.cwd().resolve()), tuple(signature))
+    if _cached_skills is not None and signature == _cached_skill_signature:
+        return _cached_skills
+
+    skills: dict[str,SkillDefinition] = {}
+    # User skills take priority: ~/.forge/skills/<name>/SKILL.md
+    user_dir = Path.home() / ".forge" / "skills"
+    _load_skills_from_dir(user_dir, "user", skills)
+    # Project skills have lower priority: <cwd>/.forge/skills/<name>/SKILL.md
+    project_dir = Path.cwd() / ".forge" / "skills"
+    _load_skills_from_dir(project_dir, "project", skills, overwrite=False)
+
+    _cached_skills = list(skills.values())
+    _cached_skill_signature = signature
+    return _cached_skills
+
+def _load_skills_from_dir( base_dir: Path, source: str, skills:dict[str, SkillDefinition], overwrite: bool = True) -> None:
+    # Load skill directories, not standalone files such as .forge/skills/foo.md.
+    if not base_dir.is_dir():
+        return
+    for entry in base_dir.iterdir():
+        if not entry.is_dir():
+            continue
+        # Require the exact case-sensitive filename SKILL.md.
+        skill_file = entry/  "SKILL.md"
+        if not skill_file.exists():
+            continue
+        skill = _parse_skill_file(skill_file, source, str(entry))
+        if skill:
+            # Use overwrite=False for project skills to preserve matching user skills.
+            if not overwrite and skill.name in skills:
+                continue
+            skills[skill.name] = skill
+
+def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefinition:
+    try:
+        # SKILL.md contains frontmatter configuration followed by a Markdown body.
+        raw = file_path.read_text()
+        result = parse_frontmatter(raw)
+        meta = result.meta
+
+        # Defaults: directory name, user-invocable=true, context=inline.
+        name = meta.get("name") or file_path.parent.name or "unknown"
+        user_invocable = meta.get("user-invocable", "true") != "false"
+        context = "fork" if meta.get("context") == "fork" else "inline"
+
+        allowed_tools: list[str] | None = None
+        if "allowed-tools" in meta:
+            raw_tools = meta["allowed-tools"]
+            # Accept allowed-tools as a JSON array string or a comma-separated list.
+            if raw_tools.startswith("["):
+                try:
+                    allowed_tools = json.loads(raw_tools)
+                except Exception:
+                    allowed_tools = [s.strip() for s in raw_tools.strip("[]").split(",")]
+            else:
+                allowed_tools = [s.strip() for s in raw_tools.split(",")]
+
+        return SkillDefinition(
+            name=name,
+            description=meta.get("description", ""),
+            when_to_use=meta.get("when_to_use") or meta.get("when-to-use"),
+            allowed_tools=allowed_tools,
+            user_invocable=user_invocable,
+            context=context,
+            prompt_template=result.body,
+            source=source,
+            skill_dir=skill_dir,
+        )
+
+    except Exception:
+        return None
+
+
+def build_skill_descriptions() -> str:
+    # Expose loaded skills in the system prompt.
+    skills = discover_skills()
+
+    lines = ["# Available Skills", ""]
+    if not skills:
+        lines.append("(No skills are currently registered.)")
+        lines.append("")
+    # User-invocable skills can be called manually through /<name>.
+    invocable = [s for s in skills if s.user_invocable]
+    # The model selects automatic skills using when_to_use and the skill tool.
+    auto_only = [s for s in skills if not s.user_invocable]
+
+    if invocable:
+        lines.append("User-invocable skills (user types /<name> to invoke):")
+        for s in invocable:
+            lines.append(f"- **/{s.name}**: {s.description}")
+            if s.when_to_use:
+                lines.append(f"  When to use: {s.when_to_use}")
+        lines.append("")
+
+    if auto_only:
+        lines.append("Auto-invocable skills:")
+        lines.append("When the user's request matches a skill's When to use, call the `skill` tool with that skill name before continuing. Do not ask the user to invoke it manually.")
+        for s in auto_only:
+            lines.append(f"- **{s.name}**: {s.description}")
+            if s.when_to_use:
+                lines.append(f"  When to use: {s.when_to_use}")
+        lines.append("")
+
+    lines.append("To invoke a skill programmatically, use the `skill` tool with the skill name and optional arguments.")
+    lines.append("")
+    lines.append("# Skill Evolution")
+    lines.append("Forge has an online skill evolution loop after each assistant response. Do not create or evolve skills during normal task execution unless the user explicitly asks for manual skill maintenance.")
+    lines.append("If manual maintenance is explicitly requested, call `skill_evolve` only for durable reusable feedback on an existing skill, and call `skill_create` only when no suitable existing skill exists.")
+    lines.append("Never create or evolve skills from one-off task content, private secrets, temporary project facts, or assistant-only guesses.")
+    return "\n".join(lines)
+
+
+_TOKEN_RE = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]{1,2}")
+_STOP_TOKENS = {
+    # Unicode stop words retain multilingual trigger matching.
+    "\u8bf7\u5e2e",
+    "\u5e2e\u6211",
+    "\u6211\u505a",
+    "\u505a\u4e00",
+    "\u4e00\u6b21",
+    "\u4e00\u4e0b",
+    "\u8fd9\u4e2a",
+    "\u90a3\u4e2a",
+    "\u4e00\u4e2a",
+    "\u7528\u6237",
+    "\u95ee\u9898",
+    "\u56de\u7b54",
+    "\u751f\u6210",
+    "\u4f7f\u7528",
+    "\u9700\u8981",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    raw = str(text or "").lower().replace("_", " ").replace("-", " ")
+    found = {m.group(0) for m in _TOKEN_RE.finditer(raw)}
+    expanded = set(found)
+    for token in found:
+        if len(token) > 3 and token.endswith("s"):
+            expanded.add(token[:-1])
+    found = expanded
+    cjk = re.findall(r"[\u4e00-\u9fff]+", raw)
+    for chunk in cjk:
+        if len(chunk) >= 2:
+            found.update(chunk[i : i + 2] for i in range(len(chunk) - 1))
+    return {x for x in found if x.strip() and x not in _STOP_TOKENS}
+
+
+def _token_list(text: str) -> list[str]:
+    raw = str(text or "").lower().replace("_", " ").replace("-", " ")
+    tokens = [m.group(0) for m in _TOKEN_RE.finditer(raw)]
+    for chunk in re.findall(r"[\u4e00-\u9fff]+", raw):
+        if len(chunk) >= 2:
+            tokens.extend(chunk[i : i + 2] for i in range(len(chunk) - 1))
+    expanded: list[str] = []
+    for token in tokens:
+        if not token.strip() or token in _STOP_TOKENS:
+            continue
+        expanded.append(token)
+        if len(token) > 3 and token.endswith("s"):
+            expanded.append(token[:-1])
+    return expanded
+
+
+def _skill_search_text(skill: SkillDefinition) -> str:
+    return "\n".join(
+        [
+            skill.name,
+            skill.description,
+            skill.when_to_use or "",
+            skill.prompt_template[:4000],
+        ]
+    )
+
+
+def retrieve_relevant_skills(
+    query: str,
+    *,
+    limit: int = 3,
+    min_score: float = 0.08,
+) -> list[dict[str, Any]]:
+    query_terms = _token_list(query)
+    query_tokens = set(query_terms)
+    if not query_tokens:
+        return []
+
+    docs: list[tuple[SkillDefinition, list[str]]] = []
+    document_frequency: Counter[str] = Counter()
+    for skill in discover_skills():
+        meta_terms = _token_list("\n".join([skill.name, skill.description, skill.when_to_use or ""]))
+        body_terms = _token_list(skill.prompt_template[:2500])
+        terms = (meta_terms * 3) + body_terms
+        if not terms:
+            continue
+        docs.append((skill, terms))
+        document_frequency.update(set(terms))
+    if not docs:
+        return []
+
+    avg_doc_len = sum(len(terms) for _, terms in docs) / max(1, len(docs))
+    doc_count = len(docs)
+    k1 = 1.4
+    b = 0.75
+    hits: list[dict[str, Any]] = []
+    for skill, terms in docs:
+        term_counts = Counter(terms)
+        overlap = query_tokens & set(term_counts)
+        if not overlap:
+            continue
+        raw_score = 0.0
+        doc_len = max(1, len(terms))
+        for token in overlap:
+            tf = term_counts[token]
+            idf = math.log(1 + (doc_count - document_frequency[token] + 0.5) / (document_frequency[token] + 0.5))
+            denom = tf + k1 * (1 - b + b * doc_len / max(1.0, avg_doc_len))
+            raw_score += idf * (tf * (k1 + 1)) / max(denom, 0.0001)
+        name_bonus = 0.15 if skill.name.lower() in str(query or "").lower() else 0.0
+        score = min(1.0, (raw_score / max(3.0, len(query_tokens))) + name_bonus)
+        if score < float(min_score):
+            continue
+        hits.append(
+            {
+                "score": float(score),
+                "name": skill.name,
+                "description": skill.description,
+                "when_to_use": skill.when_to_use or "",
+                "source": skill.source,
+                "context": skill.context,
+                "user_invocable": bool(skill.user_invocable),
+                "skill_dir": skill.skill_dir,
+            }
+        )
+
+    hits.sort(key=lambda item: float(item.get("score", 0.0)), reverse=True)
+    return hits[: max(1, int(limit or 1))]
+
+
+def format_retrieved_skill_context(query: str, *, limit: int = 3) -> tuple[str, dict[str, Any] | None]:
+    hits = retrieve_relevant_skills(query, limit=limit)
+    if not hits:
+        return "", None
+    lines = [
+        "<retrieved_skills>",
+        "These skills were retrieved for the current user request. Use a skill only if it directly matches the user's intent; otherwise ignore this block.",
+    ]
+    for idx, hit in enumerate(hits, start=1):
+        lines.append(
+            f"{idx}. {hit['name']} (score={float(hit['score']):.3f}, source={hit['source']}): {hit['description']}"
+        )
+        if hit.get("when_to_use"):
+            lines.append(f"   When to use: {hit['when_to_use']}")
+    lines.append("</retrieved_skills>")
+    top = dict(hits[0])
+    top["all_hits"] = hits
+    return "\n".join(lines), top
+
+
+def reset_skill_cache() -> None:
+    # Refresh the skill cache during tests or runtime; users can also restart.
+    global _cached_skills
+    _cached_skills = None
+
+
+def evolve_skill(
+    skill_name: str,
+    lesson: str,
+    rationale: str = "",
+    target: str = "active",
+    instructions: str = "",
+    description: str = "",
+    when_to_use: str = "",
+    tags: list[str] | None = None,
+    preserve_existing: bool = False,
+) -> dict:
+    skill = get_skill_by_name(skill_name)
+    result = evolve_skill_file(
+        skill_name=skill_name,
+        lesson=lesson,
+        rationale=rationale,
+        target=target,
+        active_dir=skill.skill_dir if skill else "",
+        instructions=instructions,
+        description=description,
+        when_to_use=when_to_use,
+        tags=tags,
+        preserve_existing=preserve_existing,
+    )
+    if result.get("ok"):
+        reset_skill_cache()
+    return result
+
+
+def create_skill(
+    name: str,
+    description: str,
+    instructions: str,
+    when_to_use: str = "",
+    target: str = "project",
+    context: str = "inline",
+    user_invocable: bool = False,
+    allowed_tools: object = None,
+    evidence: str = "",
+    actor: str = "agent",
+    tags: list[str] | None = None,
+) -> dict:
+    result = create_skill_file(
+        name=name,
+        description=description,
+        instructions=instructions,
+        when_to_use=when_to_use,
+        target=target,
+        context=context,
+        user_invocable=user_invocable,
+        allowed_tools=allowed_tools,
+        evidence=evidence,
+        actor=actor,
+        tags=tags,
+    )
+    if result.get("ok"):
+        reset_skill_cache()
+    return result
+
+
+def record_online_provenance(
+    *,
+    action: str,
+    skill_name: str = "",
+    result: dict[str, Any] | None = None,
+    messages: list[dict[str, Any]] | None = None,
+    retrieved_reference: dict[str, Any] | None = None,
+    decision: dict[str, Any] | None = None,
+    error: str = "",
+    replay_context: dict[str, Any] | None = None,
+) -> None:
+    record_online_skill_provenance(
+        replay_context=replay_context,
+        action=action,
+        skill_name=skill_name,
+        result=result,
+        messages=messages,
+        retrieved_reference=retrieved_reference,
+        decision=decision,
+        error=error,
+    )
+
+
+def record_feedback(skill_name: str, rating: str, note: str = "") -> None:
+    record_skill_feedback(skill_name=skill_name, rating=rating, note=note)
+
+
+def skill_stats() -> str:
+    return format_skill_stats()
+
+
+def record_usage_judgments(judgments: list[dict[str, Any]], *, allow_prune: bool = False) -> dict[str, Any]:
+    result = record_skill_usage_judgments(judgments, allow_prune=allow_prune)
+    if result.get("pruned"):
+        reset_skill_cache()
+    return result

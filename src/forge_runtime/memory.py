@@ -1,13 +1,4 @@
-"""
-文件型记忆系统。
-
-核心思路：
-1. 每个项目有独立的 memory 目录，目录名由当前工作目录 hash 得到。
-2. 每条记忆都是一个 Markdown 文件，文件头部用 YAML frontmatter 保存元信息。
-3. MEMORY.md 是自动生成的索引，给 system prompt 快速展示已有记忆。
-4. 对话时先轻量扫描记忆文件头，再用 side query 让模型挑出相关记忆。
-5. 召回到的记忆会以 <system-reminder> 形式注入当前对话。
-"""
+"""File-backed project memory. Each working-directory hash has its own memory directory. Markdown files store entries with YAML metadata; MEMORY.md indexes them for the system prompt. Recall scans headers before a side query selects relevant entries, which are injected as system-reminder blocks."""
 
 from __future__ import annotations
 
@@ -23,18 +14,18 @@ from typing import Any, Callable
 from .frontmatter import format_frontmatter, parse_frontmatter
 from .paths import get_forge_home
 
-# side query 是一个异步函数：输入 system prompt 和 user prompt，返回模型文本。
-# 这里标成 Any 是为了避免在运行时引入复杂 Awaitable 类型约束。
+# A side query asynchronously maps system and user prompts to model text.
+# Use Any to avoid complex runtime Awaitable constraints.
 SideQueryFn = Callable[[str, str], Any]  # actually Awaitable[str]
 
 
 VALID_TYPES = {"user", "feedback", "project", "reference"}
-MAX_INDEX_LINES = 200       # MEMORY.md 注入 system prompt 前最多保留的行数。
-MAX_INDEX_BYTES = 25000     # MEMORY.md 注入 system prompt 前最多保留的字节数。
+MAX_INDEX_LINES = 200       # Maximum index lines injected into the system prompt.
+MAX_INDEX_BYTES = 25000     # Maximum index bytes injected into the system prompt.
 
 
 class MemoryEntry:
-    """完整 memory 条目，用于 /memory 列表和 CRUD 操作。"""
+    """Complete memory entry for listing and CRUD operations."""
 
     __slots__ = ("name", "description", "type", "filename", "content")
 
@@ -49,26 +40,26 @@ class MemoryEntry:
 
 
 def _project_hash() -> str:
-    """用当前工作目录生成稳定 hash，让不同项目的记忆互相隔离。"""
+    """Hash the working directory to isolate memory by project."""
     return hashlib.sha256(str(Path.cwd()).encode()).hexdigest()[:16]
 
 
 def get_memory_dir() -> Path:
-    """返回当前项目的 memory 目录，不存在时自动创建。"""
+    """Return the current project's memory directory, creating it if needed."""
     d = get_forge_home() / "projects" / _project_hash() / "memory"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def _get_index_path() -> Path:
-    """MEMORY.md 是当前项目 memory 文件的索引文件。"""
+    """Return the MEMORY.md index path for this project."""
     return get_memory_dir() / "MEMORY.md"
 
 
 
 
 def _slugify(text: str) -> str:
-    """把记忆名称转成适合文件名的短 slug。"""
+    """Convert a memory name into a short filename-safe slug."""
     s = re.sub(r"[^a-z0-9]+", "_", text.lower())
     s = s.strip("_")
     return s[:40]
@@ -77,20 +68,20 @@ def _slugify(text: str) -> str:
 
 
 def list_memories() -> list[MemoryEntry]:
-    """读取当前项目所有 memory 文件，并按修改时间倒序返回。"""
+    """Read project memories, ordered by modification time from newest to oldest."""
     d = get_memory_dir()
     entries: list[MemoryEntry] = []
     for f in sorted(d.glob("*.md")):
-        # MEMORY.md 是索引，不是一条真实记忆。
+        # MEMORY.md is an index, not a memory entry.
         if f.name == "MEMORY.md":
             continue
         try:
             result = parse_frontmatter(f.read_text())
             meta = result.meta
-            # 没有 name/type 的文件不算合法 memory。
+            # Files without name/type metadata are not valid memories.
             if not meta.get("name") or not meta.get("type"):
                 continue
-            # type 不合法时降级为 project，避免坏文件中断列表。
+            # Fall back to project for invalid types without breaking the list.
             t = meta["type"] if meta["type"] in VALID_TYPES else "project"
             entries.append(MemoryEntry(
                 name=meta["name"],
@@ -101,13 +92,13 @@ def list_memories() -> list[MemoryEntry]:
             ))
         except Exception:
             pass
-    # 最近修改的记忆排在前面，方便 /memory 展示。
+    # Show recently modified memories first in /memory.
     entries.sort(key=lambda e: (d / e.filename).stat().st_mtime, reverse=True)
     return entries
 
 
 def save_memory(name: str, description: str, type: str, content: str) -> str:
-    """保存一条 memory，并刷新 MEMORY.md 索引。"""
+    """Save a memory and refresh the MEMORY.md index."""
     d = get_memory_dir()
     filename = f"{type}_{_slugify(name)}.md"
     text = format_frontmatter({"name": name, "description": description, "type": type}, content)
@@ -117,7 +108,7 @@ def save_memory(name: str, description: str, type: str, content: str) -> str:
 
 
 def delete_memory(filename: str) -> bool:
-    """按文件名删除 memory，删除成功后刷新索引。"""
+    """Delete a memory by filename and refresh the index after success."""
     filepath = get_memory_dir() / filename
     if not filepath.exists():
         return False
@@ -129,7 +120,7 @@ def delete_memory(filename: str) -> bool:
 
 
 def _update_memory_index() -> None:
-    """根据当前 memory 文件重新生成 MEMORY.md。"""
+    """Regenerate MEMORY.md from the current memory files."""
     memories = list_memories()
     lines = ["# Memory Index", ""]
     for m in memories:
@@ -138,7 +129,7 @@ def _update_memory_index() -> None:
 
 
 def load_memory_index() -> str:
-    """读取 MEMORY.md，并在注入 system prompt 前做长度保护。"""
+    """Read MEMORY.md with length limits before injecting it into the system prompt."""
     index_path = _get_index_path()
     if not index_path.exists():
         return ""
@@ -154,7 +145,7 @@ def load_memory_index() -> str:
 # ─── Memory Header (lightweight scan) ──────────────────────
 
 class MemoryHeader:
-    """轻量 memory 摘要，只包含召回筛选需要的元信息。"""
+    """Lightweight memory metadata for recall selection."""
 
     __slots__ = ("filename", "file_path", "mtime_ms", "description", "type")
 
@@ -167,13 +158,13 @@ class MemoryHeader:
         self.type = type
 
 
-MAX_MEMORY_FILES = 200                    # 参与召回筛选的最多 memory 文件数。
-MAX_MEMORY_BYTES_PER_FILE = 4096          # 单个 memory 注入前的最大字节数。
-MAX_SESSION_MEMORY_BYTES = 60 * 1024      # 单个会话最多注入的 memory 总量。
+MAX_MEMORY_FILES = 200                    # Maximum number of memory files considered for recall.
+MAX_MEMORY_BYTES_PER_FILE = 4096          # Maximum bytes injected from a single memory.
+MAX_SESSION_MEMORY_BYTES = 60 * 1024      # Maximum total memory bytes injected into one session.
 
 
 def scan_memory_headers() -> list[MemoryHeader]:
-    """快速扫描 memory 文件头，不读取完整正文，用于低成本召回筛选。"""
+    """Scan memory headers without loading full bodies for recall selection."""
     d = get_memory_dir()
     headers: list[MemoryHeader] = []
     for f in d.glob("*.md"):
@@ -182,7 +173,7 @@ def scan_memory_headers() -> list[MemoryHeader]:
         try:
             stat = f.stat()
             raw = f.read_text()
-            # 只解析前 30 行，通常 frontmatter 足够在文件开头完成。
+            # Parse only the first 30 lines, which normally contain the frontmatter.
             first30 = "\n".join(raw.split("\n")[:30])
             result = parse_frontmatter(first30)
             meta = result.meta
@@ -201,7 +192,7 @@ def scan_memory_headers() -> list[MemoryHeader]:
 
 
 def format_memory_manifest(headers: list[MemoryHeader]) -> str:
-    """把 memory 摘要列表格式化成给 side query 阅读的 manifest。"""
+    """Format memory summaries as a manifest for the side query."""
     lines = []
     for h in headers:
         tag = f"[{h.type}] " if h.type else ""
@@ -216,7 +207,7 @@ def format_memory_manifest(headers: list[MemoryHeader]) -> str:
 # ─── Memory Age / Freshness ────────────────────────────────
 
 def memory_age(mtime_ms: float) -> str:
-    """把修改时间转换成适合展示的相对时间。"""
+    """Format a modification timestamp as relative time."""
     days = max(0, int((time.time() * 1000 - mtime_ms) / 86_400_000))
     if days == 0:
         return "today"
@@ -226,7 +217,7 @@ def memory_age(mtime_ms: float) -> str:
 
 
 def memory_freshness_warning(mtime_ms: float) -> str:
-    """旧记忆可能过期，注入时提醒模型先核对当前代码。"""
+    """Warn the model to verify current code before relying on old memory."""
     days = max(0, int((time.time() * 1000 - mtime_ms) / 86_400_000))
     if days <= 1:
         return ""
@@ -244,7 +235,7 @@ Return a JSON object with a "selected_memories" array of filenames for the memor
 
 
 class RelevantMemory:
-    """被召回并准备注入对话的完整 memory。"""
+    """Complete recalled memory ready for conversation injection."""
 
     __slots__ = ("path", "content", "mtime_ms", "header")
 
@@ -256,7 +247,7 @@ class RelevantMemory:
 
     @property
     def size(self) -> int:
-        """当前 memory 内容占用的字节数，供 Agent 统计本会话注入预算。"""
+        """Return content byte usage for the session's memory injection budget."""
         return len(self.content.encode())
 
 
@@ -265,71 +256,62 @@ async def select_relevant_memories(
     side_query: SideQueryFn,
     already_surfaced: set[str],
 ) -> list[RelevantMemory]:
-    """
-    从 memory 目录中选择和当前 query 最相关的记忆。
+    """Select relevant memories: scan headers, exclude entries already surfaced, ask the side query for at most five filenames, then read bounded bodies and return RelevantMemory objects."""
 
-    流程：
-    1. 扫描 memory 头信息，避免一开始就读取所有正文。
-    2. 排除本 session 已经注入过的 memory，避免重复污染上下文。
-    3. 把候选摘要交给 side query，让模型选择最多 5 个文件名。
-    4. 读取被选中的 memory 正文，截断过大的文件。
-    5. 包装成 RelevantMemory，交给后续注入逻辑。
-    """
-
-    # 扫描所有 memory 文件头信息。
+    # Scan memory file headers.
     headers = scan_memory_headers()
 
     if not headers:
         return []
 
-    # 排除已经展示过的 memory。
+    # Exclude memories already surfaced in this session.
     candidates = [h for h in headers if h.file_path not in already_surfaced]
     if not candidates:
         return []
 
-    # manifest 是给 side query 看的候选摘要列表。
+    # Build the candidate summary manifest for the side query.
     manifest = format_memory_manifest(candidates)
 
-    # 调用 side_query，让模型根据文件名和描述挑选相关 memory。
+    # Ask the side query to select relevant filenames using their descriptions.
     try:
         text = await side_query(
             SELECT_MEMORIES_PROMPT,
             f"Query: {query}\n\nAvailable memories:\n{manifest}",
         )
 
-        # side query 可能返回解释文本，这里只提取其中的 JSON 对象。
+        # Extract the JSON object if the side query also returns explanatory text.
         match = re.search(r"\{[\s\S]*\}", text)
         if not match:
             return []
 
-        # 解析 JSON，拿到被选中的 memory 文件名。
+        # Parse the selected memory filenames from JSON.
         parsed = json.loads(match.group(0))
         selected_filenames = set(parsed.get("selected_memories", []))
-        # 根据文件名筛选候选 memory，最多取 5 个。
+        # Filter candidates by filename and retain at most five.
         selected = [h for h in candidates if h.filename in selected_filenames][:5]
 
         result: list[RelevantMemory] = []
         for h in selected:
-            # 读取每个选中的 memory 文件内容。
+            # Read each selected memory file.
             content = Path(h.file_path).read_text()
-            # 如果文件太大，就截断，避免单条记忆占用过多上下文。
+            # Truncate oversized files to bound the context used by each memory.
             if len(content.encode()) > MAX_MEMORY_BYTES_PER_FILE:
                 content = content[:MAX_MEMORY_BYTES_PER_FILE] + "\n\n[... truncated, memory file too large ...]"
 
-            # 根据 memory 修改时间生成提示头；旧记忆会附带 freshness warning。
+            # Build the header from modification time, warning when memory may be stale.
             freshness = memory_freshness_warning(h.mtime_ms)
             header_text = (
                 f"{freshness}\n\nMemory: {h.file_path}:" if freshness
                 else f"Memory (saved {memory_age(h.mtime_ms)}): {h.file_path}:"
             )
-            # 返回 RelevantMemory 列表，后续会被格式化成 <system-reminder>。
+            # Return RelevantMemory objects for later system-reminder formatting.
             result.append(RelevantMemory(
                 path=h.file_path, content=content,
                 mtime_ms=h.mtime_ms, header=header_text,
             ))
         return result
     except Exception as e:
-        # 召回失败不应该影响主对话；取消类错误直接静默。
+        # Recall failures must not disrupt chat; cancellation remains silent.
         if "cancel" in str(e).lower():
             return []
         print(f"[memory] semantic recall failed: {e}")
@@ -337,16 +319,16 @@ async def select_relevant_memories(
 
 
 class MemoryPrefetch:
-    """封装 memory 召回异步任务，供 Agent 主循环轮询。"""
+    """Wrap an asynchronous recall task for polling by the agent loop."""
 
     def __init__(self, task: asyncio.Task):
         self.task = task
-        # consumed 表示结果是否已经注入过，避免同一个任务结果重复使用。
+        # The consumed flag prevents reusing an already injected result.
         self.consumed = False
 
     @property
     def settled(self) -> bool:
-        """任务是否已经完成。"""
+        """Report whether the task has completed."""
         return self.task.done()
 
 
@@ -356,28 +338,23 @@ def start_memory_prefetch(
     already_surfaced: set[str],
     session_memory_bytes: int,
 ) -> MemoryPrefetch | None:
-    """
-    在主模型回复前，提前异步启动 memory 召回。
+    """Start memory recall before the main response. Return a MemoryPrefetch handle that the agent loop polls before injecting completed results."""
 
-    返回值不是 memory 内容，而是 MemoryPrefetch 句柄。
-    Agent 主循环后续会检查任务是否完成，完成后再把 memory 注入当前消息。
-    """
-
-    # 只有多词输入才触发 memory 预取，避免每个短命令都消耗一次 side query。
+    # Prefetch only for multiword input so short commands do not require a side query.
     if not re.search(r"\s", query.strip()):
         return None
 
-    # 当前 session 的 memory 使用量不能超过预算。
+    # Enforce the session memory budget.
     if session_memory_bytes >= MAX_SESSION_MEMORY_BYTES:
         return None
 
-    # memory 目录里必须真的有 memory 文件。
+    # Require actual memory files in the directory.
     d = get_memory_dir()
     has_memories = any(f.suffix == ".md" and f.name != "MEMORY.md" for f in d.iterdir())
     if not has_memories:
         return None
 
-    # 条件通过后创建异步任务，让召回和主模型请求并行推进。
+    # Run recall concurrently with the main model request once all checks pass.
     task = asyncio.create_task(
         select_relevant_memories(query, side_query, already_surfaced)
     )
@@ -385,7 +362,7 @@ def start_memory_prefetch(
 
 
 def format_memories_for_injection(memories: list[RelevantMemory]) -> str:
-    """把召回的 memory 包成 system-reminder，便于注入到用户消息。"""
+    """Wrap recalled memories as system-reminder blocks for user-message injection."""
     parts = []
     for m in memories:
         parts.append(f"<system-reminder>\n{m.header}\n\n{m.content}\n</system-reminder>")
@@ -393,16 +370,7 @@ def format_memories_for_injection(memories: list[RelevantMemory]) -> str:
 
 
 def build_memory_prompt_section() -> str:
-    """
-    生成注入 system prompt 的 Memory System 说明。
-
-    这段说明告诉模型：
-    - memory 文件存放在哪里；
-    - 有哪些 memory 类型；
-    - 如何通过 write_file 保存 memory；
-    - 哪些内容不应该保存；
-    - 当前 MEMORY.md 索引里有哪些记忆。
-    """
+    """Build Memory System instructions describing storage, entry types, write_file usage, excluded content, and the current MEMORY.md index."""
     index = load_memory_index()
     memory_dir = str(get_memory_dir())
 

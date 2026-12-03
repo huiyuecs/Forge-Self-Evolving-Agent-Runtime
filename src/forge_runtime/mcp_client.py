@@ -1,30 +1,4 @@
-"""
-MCP 客户端模块。
-
-这个文件负责连接基于 stdio 的 MCP Server，完成工具发现，并把 Agent 发起的工具调用
-转发到对应的 MCP Server。
-
-实现方式：
-- 不依赖 MCP SDK，直接通过标准输入/标准输出传输 JSON-RPC 消息。
-- 每个 MCP Server 都由一个子进程承载。
-- 每个 MCP 工具都会被包装成 `mcp__serverName__toolName` 形式，避免和本地工具重名。
-
-配置来源：
-- 全局配置：`~/.forge/settings.json`
-- 项目配置：`.forge/settings.json`
-- Claude Code 约定配置：`.mcp.json`
-
-配置格式示例：
-{
-    "mcpServers": {
-        "name": {
-            "command": "...",
-            "args": [...],
-            "env": {...}
-        }
-    }
-}
-"""
+"""MCP client using JSON-RPC over stdio without an MCP SDK. Each server runs in its own subprocess. Tools are namespaced as mcp__serverName__toolName to avoid collisions. Configuration is merged from ~/.forge/settings.json, .forge/settings.json, and .mcp.json. Each mcpServers entry specifies command, args, and optional env fields."""
 
 from __future__ import annotations
 
@@ -38,39 +12,41 @@ from typing import Any
 from .paths import get_forge_home
 from .ui import print_error, print_info
 
-# ─── 单个 MCP 连接：一个 McpConnection 对应一个 MCP Server 子进程 ──────────────────
+# Each McpConnection owns one MCP server subprocess.
 
 
 class McpConnection:
-    """管理单个 MCP Server 子进程，以及和它之间的 JSON-RPC 通信。"""
+    """Manage an MCP server subprocess and its JSON-RPC communication."""
 
     def __init__(self, server_name: str, command: str, args: list[str] | None = None,
                  env: dict[str, str] | None = None):
-        # MCP Server 在配置中的名称，用于后续生成工具名前缀和路由工具调用。
+        # Configured server name, used for tool prefixes and routing.
         self.server_name = server_name
-        # 启动 MCP Server 的命令，例如 `node`、`python`、某个可执行文件路径等。
+        # Server executable, such as node, python, or an absolute binary path.
         self.command = command
-        # 启动命令附带的参数。
+        # Arguments passed to the server executable.
         self.args = args or []
-        # 额外环境变量。连接时会和当前进程环境变量合并。
+        # Additional variables merged with the current process environment.
         self.env = env or {}
-        # MCP Server 子进程对象。连接成功前为空。
+        # Server subprocess; unset until connected.
         self._process: asyncio.subprocess.Process | None = None
-        # JSON-RPC 请求 id 自增计数器，用于把请求和响应对应起来。
+        # Increasing JSON-RPC request ID used to match responses.
         self._next_id = 1
-        # 正在等待响应的请求。key 是 JSON-RPC id，value 是 Future。
+        # Pending requests mapped from JSON-RPC IDs to Futures.
         self._pending: dict[int, asyncio.Future] = {}
-        # 后台读取 stdout 的任务。MCP Server 的响应会从 stdout 持续读出。
+        # Background task reading responses from server stdout.
         self._reader_task: asyncio.Task | None = None
+        self._stderr_task: asyncio.Task | None = None
+        self.request_timeout = 30.0
 
     async def connect(self) -> None:
-        """启动 MCP Server 子进程，并开始后台读取它的 stdout。"""
-        # 子进程环境变量 = 当前进程环境变量 + 配置里声明的额外变量。
+        """Start the MCP server subprocess and its background stdout reader."""
+        # Merge the current environment with configured overrides.
         merged_env = {**os.environ, **self.env}
-        # 使用 stdio 模式启动 MCP Server：
-        # - stdin：客户端向 Server 写 JSON-RPC 请求。
-        # - stdout：Server 向客户端返回 JSON-RPC 响应。
-        # - stderr：保留错误输出管道，避免 Server 继承当前终端输出。
+        # Start the MCP server using stdio transport.
+        # stdin carries client JSON-RPC requests.
+        # stdout carries server JSON-RPC responses.
+        # stderr is piped separately from terminal output.
         self._process = await asyncio.create_subprocess_exec(
             self.command, *self.args,
             stdin=subprocess.PIPE,
@@ -78,46 +54,60 @@ class McpConnection:
             stderr=subprocess.PIPE,
             env=merged_env,
         )
-        # 后台持续读取 stdout。这里不阻塞 connect()，否则后续无法继续初始化。
+        # Read stdout in the background without blocking connection initialization.
         self._reader_task = asyncio.create_task(self._read_loop())
+        self._stderr_task = asyncio.create_task(self._drain_stderr())
+
+    async def _drain_stderr(self) -> None:
+        assert self._process and self._process.stderr
+        while await self._process.stderr.read(4096):
+            pass
 
     async def _read_loop(self) -> None:
-        """持续读取 MCP Server stdout 中按行分隔的 JSON-RPC 响应。"""
+        """Continuously read line-delimited JSON-RPC responses from server stdout."""
         assert self._process and self._process.stdout
         while True:
-            # MCP stdio 通常是一行一个 JSON-RPC 消息。
+            # MCP stdio uses one JSON-RPC message per line.
             line = await self._process.stdout.readline()
             if not line:
-                # 读不到内容说明子进程 stdout 已关闭，通常表示进程退出。
+                # An empty read means stdout closed, usually because the process exited.
+                for fut in self._pending.values():
+                    if not fut.done():
+                        fut.set_exception(RuntimeError(f"MCP server '{self.server_name}' exited"))
+                self._pending.clear()
                 break
             try:
                 msg = json.loads(line)
             except json.JSONDecodeError:
-                # 非法 JSON 直接忽略，避免单条脏输出打断整个连接。
+                # Ignore malformed JSON without interrupting the connection.
                 continue
 
-            # JSON-RPC 响应会带 id；通知类消息通常没有 id。
+            # Responses include an ID; notifications usually do not.
+            if not isinstance(msg, dict):
+                continue
             msg_id = msg.get("id")
             if msg_id is not None and msg_id in self._pending:
                 fut = self._pending.pop(msg_id)
+                if fut.done():
+                    continue
                 if "error" in msg:
-                    # Server 返回 JSON-RPC error 时，把等待中的 Future 标记为异常。
+                    # Propagate JSON-RPC errors to the waiting Future.
                     e = msg["error"]
                     fut.set_exception(
                         RuntimeError(f"MCP error {e.get('code')}: {e.get('message')}")
                     )
                 else:
-                    # 正常响应只把 result 部分交给调用方。
+                    # Return only the result field for successful responses.
                     fut.set_result(msg.get("result"))
 
     async def _send_request(self, method: str, params: dict | None = None) -> Any:
-        """发送一条 JSON-RPC request，并等待对应 id 的 response。"""
+        """Send a JSON-RPC request and wait for the response with the matching ID."""
         assert self._process and self._process.stdin
-        # 为本次请求分配唯一 id。读循环会用这个 id 找到对应 Future。
+        # Allocate a unique request ID for the response reader to match.
         req_id = self._next_id
         self._next_id += 1
 
-        # JSON-RPC 2.0 请求格式：
+        # JSON-RPC 2.0 request structure.
         # {
         #   "jsonrpc": "2.0",
         #   "id": 1,
@@ -125,40 +115,41 @@ class McpConnection:
         #   "params": {...}
         # }
         msg = json.dumps({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}})
-        # stdio 传输使用换行作为消息边界。
-        self._process.stdin.write((msg + "\n").encode())
-        await self._process.stdin.drain()
-
-        # 创建 Future 并登记到 _pending，等待 _read_loop 收到相同 id 的响应后唤醒。
-        loop = asyncio.get_event_loop()
+        # Newlines delimit stdio messages.
+        loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         self._pending[req_id] = fut
-        return await fut
+        try:
+            self._process.stdin.write((msg + "\n").encode())
+            await self._process.stdin.drain()
+            return await asyncio.wait_for(fut, timeout=self.request_timeout)
+        finally:
+            self._pending.pop(req_id, None)
 
     def _send_notification(self, method: str, params: dict | None = None) -> None:
-        """发送一条 JSON-RPC notification。notification 没有 id，也不等待响应。"""
+        """Send a JSON-RPC notification without an ID or response."""
         if not self._process or not self._process.stdin:
             return
         msg = json.dumps({"jsonrpc": "2.0", "method": method, "params": params or {}})
         self._process.stdin.write((msg + "\n").encode())
 
     async def initialize(self) -> None:
-        """执行 MCP 初始化握手。"""
-        # initialize 是 MCP 连接建立后的第一步，用于协商协议版本和客户端信息。
+        """Perform the MCP initialization handshake."""
+        # Initialize the connection by negotiating protocol version and client information.
         await self._send_request("initialize", {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
             "clientInfo": {"name": "forge", "version": "1.0.0"},
         })
-        # 初始化请求成功后，按 MCP 协议发送 initialized 通知。
+        # Send the initialized notification after a successful handshake.
         self._send_notification("notifications/initialized")
 
     async def list_tools(self) -> list[dict]:
-        """从当前 MCP Server 查询可用工具列表。"""
+        """Query the connected server's available tools."""
         result = await self._send_request("tools/list")
         if not result or not isinstance(result.get("tools"), list):
             return []
-        # 这里保留 MCP 原始 inputSchema，同时附加 serverName，方便上层做工具名加前缀和路由。
+        # Preserve inputSchema and add serverName for tool prefixes and routing.
         return [
             {
                 "name": t["name"],
@@ -170,74 +161,79 @@ class McpConnection:
         ]
 
     async def call_tool(self, name: str, args: dict) -> str:
-        """调用当前 MCP Server 上的某个工具，并把结果转换成字符串返回。"""
+        """Call an MCP tool and return its result as text."""
         result = await self._send_request("tools/call", {"name": name, "arguments": args})
         if isinstance(result, dict) and isinstance(result.get("content"), list):
-            # MCP 工具结果通常是 content block 列表。当前 Agent 只消费 text block。
+            # MCP results usually contain content blocks; this agent consumes text blocks.
             return "\n".join(
                 c["text"] for c in result["content"] if c.get("type") == "text"
             )
-        # 如果不是标准 content list，就退回为 JSON 字符串，避免丢失信息。
+        # Serialize other result formats as JSON to preserve information.
         return json.dumps(result)
 
     def close(self) -> None:
-        """关闭 MCP Server 子进程，并让所有等待中的请求失败。"""
+        """Close the server subprocess and fail all pending requests."""
         if self._reader_task:
-            # 停止 stdout 后台读取任务。
+            # Stop the background stdout reader.
             self._reader_task.cancel()
             self._reader_task = None
+        if self._stderr_task:
+            self._stderr_task.cancel()
+            self._stderr_task = None
         if self._process:
             try:
-                # 直接杀掉子进程，确保外部 MCP Server 不继续残留。
+                # Kill the subprocess so external MCP servers cannot remain running.
                 self._process.kill()
             except ProcessLookupError:
-                # 进程已经退出时 kill 可能抛出该异常，忽略即可。
+                # Ignore the error if the process has already exited.
                 pass
             self._process = None
-        # 连接关闭后，所有还没收到响应的请求都不可能再完成，需要显式置为异常。
+        # Fail pending requests explicitly because a closed connection cannot resolve them.
         for fut in self._pending.values():
             if not fut.done():
                 fut.set_exception(RuntimeError(f"MCP server '{self.server_name}' closed"))
         self._pending.clear()
 
+    async def aclose(self) -> None:
+        process = self._process
+        tasks = [task for task in (self._reader_task, self._stderr_task) if task is not None]
+        self.close()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if process:
+            await process.wait()
 
-# ─── MCP 管理器：统一管理多个 MCP Server 连接和工具路由 ─────────────────────────────
+
+# Manage MCP server connections and tool routing.
 
 
 class McpManager:
-    """
-    管理所有 MCP Server 连接。
-
-    使用方式：
-    1. 调用 load_and_connect() 读取配置、连接 Server、发现工具。
-    2. 调用 get_tool_definitions() 把 MCP 工具暴露给模型。
-    3. 当模型调用 mcp__server__tool 形式的工具时，用 call_tool() 路由到对应 Server。
-    """
+    """Manage MCP connections. Call load_and_connect() to load configuration and discover tools, get_tool_definitions() to expose them, and call_tool() to route namespaced tool calls."""
 
     def __init__(self):
-        # 已连接的 MCP Server。key 是 server name，value 是对应连接对象。
+        # Connected servers mapped by name.
         self._connections: dict[str, McpConnection] = {}
-        # 所有 MCP Server 发现出来的工具定义，保持接近 MCP 原始格式。
+        # Discovered tool definitions, preserving the MCP schema.
         self._tools: list[dict] = []
-        # 防止重复连接。load_and_connect() 只应真正执行一次。
+        # Prevent duplicate connections; load_and_connect() should initialize only once.
         self._connected = False
 
     async def load_and_connect(self) -> None:
-        """读取配置，连接所有配置的 MCP Server，并发现它们提供的工具。"""
+        """Load configuration, connect configured MCP servers, and discover tools."""
         if self._connected:
             return
         self._connected = True
 
-        # 合并全局、项目和 .mcp.json 配置。后读取的配置会覆盖同名 Server。
+        # Merge global, project, and .mcp.json configuration; later entries override matching names.
         configs = self._load_configs()
         if not configs:
             return
 
-        # 每个 Server 的初始化和工具发现最多等待 15 秒，避免坏配置长期卡住启动。
+        # Limit each server's initialization and tool discovery to 15 seconds.
         timeout = 15.0
 
         for name, cfg in configs.items():
-            # 根据配置创建一个独立连接对象。
+            # Create a separate connection from the server configuration.
             conn = McpConnection(
                 name,
                 cfg["command"],
@@ -245,45 +241,45 @@ class McpManager:
                 cfg.get("env"),
             )
             try:
-                # 连接子进程 -> MCP 初始化握手 -> 查询工具列表。
+                # Connect the process, initialize MCP, then discover tools.
                 await conn.connect()
                 await asyncio.wait_for(conn.initialize(), timeout=timeout)
                 server_tools = await asyncio.wait_for(conn.list_tools(), timeout=timeout)
-                # 只有初始化和工具发现都成功，才登记为可用连接。
+                # Register the connection only after initialization and discovery succeed.
                 self._connections[name] = conn
                 self._tools.extend(server_tools)
                 print_info(f"MCP connected: {name} ({len(server_tools)} tools)")
             except Exception as e:
-                # 单个 Server 失败不影响其他 Server。失败连接需要关闭以清理子进程。
+                # One server's failure must not block others; close failed connections to clean up processes.
                 print_error(f"MCP failed to connect: {name}: {e}")
                 conn.close()
 
     def get_tool_definitions(self) -> list[dict]:
-        """返回 Agent/Anthropic 可直接使用的工具定义，并给 MCP 工具名加前缀。"""
+        """Return agent-compatible tool definitions with namespaced MCP names."""
         return [
             {
-                # 前缀格式：mcp__服务名__工具名。
-                # 这样可以避免 MCP 工具和内置工具重名，也方便 call_tool() 反向解析路由。
+                # Prefix format: mcp__serverName__toolName.
+                # Prefixes avoid collisions with built-in tools and allow reverse routing.
                 "name": f"mcp__{t['serverName']}__{t['name']}",
                 "description": t.get("description") or f"MCP tool {t['name']} from {t['serverName']}",
-                # Anthropic 工具字段叫 input_schema；MCP 原始工具字段一般叫 inputSchema。
+                # Anthropic uses input_schema; MCP uses inputSchema.
                 "input_schema": t.get("inputSchema") or {"type": "object", "properties": {}},
             }
             for t in self._tools
         ]
 
     def is_mcp_tool(self, name: str) -> bool:
-        """判断一个工具名是否是 MCP 工具名。"""
+        """Check whether a tool name belongs to MCP."""
         return name.startswith("mcp__")
 
     async def call_tool(self, prefixed_name: str, args: dict) -> str:
-        """把带前缀的 MCP 工具调用路由到正确的 MCP Server。"""
-        # 工具名格式为 mcp__serverName__toolName。
+        """Route a namespaced tool call to its MCP server."""
+        # Tool name format: mcp__serverName__toolName.
         parts = prefixed_name.split("__")
         if len(parts) < 3:
             raise ValueError(f"Invalid MCP tool name: {prefixed_name}")
         server_name = parts[1]
-        # 工具名本身也可能包含 "__"，所以第 3 段之后要重新拼回去。
+        # Rejoin the remaining segments because tool names may contain "__".
         tool_name = "__".join(parts[2:])  # tool name might contain __
         conn = self._connections.get(server_name)
         if not conn:
@@ -291,47 +287,47 @@ class McpManager:
         return await conn.call_tool(tool_name, args)
 
     async def disconnect_all(self) -> None:
-        """断开所有 MCP Server 连接，并清空工具缓存。"""
+        """Disconnect all MCP servers and clear the tool cache."""
         for conn in self._connections.values():
-            conn.close()
+            await conn.aclose()
         self._connections.clear()
         self._tools.clear()
         self._connected = False
 
-    # ─── 配置加载 ──────────────────────────────────────
+    # Configuration loading.
 
     def _load_configs(self) -> dict[str, dict]:
-        """按优先级加载并合并 MCP Server 配置。"""
+        """Load and merge MCP server configuration in precedence order."""
         merged: dict[str, dict] = {}
 
-        # 1. 全局配置：~/.forge/settings.json
+        # 1. Global configuration: ~/.forge/settings.json
         global_path = get_forge_home() / "settings.json"
         self._merge_config_file(global_path, merged)
 
-        # 2. 当前项目配置：<cwd>/.forge/settings.json
+        # 2. Project configuration: <cwd>/.forge/settings.json
         project_path = Path.cwd() / ".forge" / "settings.json"
         self._merge_config_file(project_path, merged)
 
-        # 3. Claude Code 约定配置：<cwd>/.mcp.json
+        # 3. Claude Code configuration convention: <cwd>/.mcp.json
         mcp_json_path = Path.cwd() / ".mcp.json"
         self._merge_config_file(mcp_json_path, merged)
 
         return merged
 
     def _merge_config_file(self, path: Path, target: dict[str, dict]) -> None:
-        """把单个配置文件里的 mcpServers 合并进 target。"""
+        """Merge mcpServers from one configuration file into target."""
         if not path.exists():
             return
         try:
             raw = json.loads(path.read_text())
-            # 支持两种格式：
+            # Support both configuration formats.
             # 1. {"mcpServers": {"name": {...}}}
             # 2. {"name": {...}}
             servers = raw.get("mcpServers", raw)
             for name, config in servers.items():
-                # 只接收包含 command 的对象；无效配置直接忽略。
+                # Accept only objects with a command; ignore invalid entries.
                 if isinstance(config, dict) and "command" in config:
                     target[name] = config
         except Exception:
-            # 配置文件格式错误时跳过，避免一个坏配置导致整个 Agent 启动失败。
+            # Skip malformed configuration files rather than preventing agent startup.
             pass

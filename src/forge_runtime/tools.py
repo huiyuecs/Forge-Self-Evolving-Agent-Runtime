@@ -14,18 +14,18 @@ from forge_runtime.memory import get_memory_dir
 from forge_runtime.paths import get_forge_home
 
 ToolDef = dict  # Anthropic tool schema dict
-#权限模式
+# Permission modes.
 PermissionMode = str  # "default" | "plan" | "acceptEdits" | "bypassPermissions" | "dontAsk"
 
 READ_TOOLS = {"read_file", "list_files", "grep_search", "compact_context"}
 EDIT_TOOLS = {"write_file", "edit_file", "skill_evolve", "skill_create"}
 
 
-#并发安全的工具可以并行运行（只读，无副作用）
+# Concurrency-safe tools may run in parallel because they are read-only.
 CONCURRENCY_SAFE_TOOLS = {"read_file", "list_files", "grep_search"}
 
 
-#工具定义
+# Tool definitions.
 tool_definitions: list[ToolDef] = [
     {
         "name": "read_file",
@@ -213,7 +213,7 @@ tool_definitions: list[ToolDef] = [
 
 
 
-#----------------------工具调用----------------------------
+# Tool dispatch.
 
 def _workspace_root() -> Path:
     configured = os.environ.get("FORGE_WORKSPACE", "").strip()
@@ -258,7 +258,7 @@ def _resolve_tool_path(raw_path: str, *, must_exist: bool = True, write: bool = 
     return candidate
 
 
-#读取文件并且在读取文件的基础上添加行号
+# Read a file and add line numbers.
 def _read_file(inp:dict) -> str:
     try:
         path = _resolve_tool_path(inp["file_path"])
@@ -308,15 +308,15 @@ def _auto_update_memory_index(file_path:str) -> None:
     except Exception:
         pass
 
-#-------------------------编辑助手，符号规范化+差异化------------------------
+# Editing helpers: quote normalization and diffs.
 
-#将各种Unicode引号字符统一转换为标准的ASCII直引号。
+# Normalize Unicode quotation marks to ASCII quotes.
 def _normalize_quotes(s: str) -> str:
     s = re.sub("[\u2018\u2019\u2032]", "'", s)
     s = re.sub('[\u201c\u201d\u2033]', '"', s)
     return s
 
-#查询匹配到的字符串
+# Locate matching text.
 def _find_actual_string(file_content: str, search_string: str) -> str | None:
     if search_string in file_content:
         return search_string
@@ -327,7 +327,7 @@ def _find_actual_string(file_content: str, search_string: str) -> str | None:
         return file_content[idx:idx + len(search_string)]
     return None
 
-#生成一个简单的文本差异格式
+# Generate a compact text diff.
 def _generate_diff(old_content: str, old_string: str, new_string: str) -> str:
     before_change = old_content.split(old_string)[0]
     line_num = before_change.count("\n") + 1
@@ -341,7 +341,7 @@ def _generate_diff(old_content: str, old_string: str, new_string: str) -> str:
         parts.append(f"+ {line}")
     return "\n".join(parts)
 
-#编辑文件
+# Edit a file.
 def _edit_file(inp: dict) -> str:
     try:
         path = _resolve_tool_path(inp["file_path"], write=True)
@@ -462,7 +462,7 @@ def _grep_python(pattern: str, directory: str, include: str | None) -> str:
 
 
 
-#--------截断过长的工具调用结果
+# Truncate oversized tool results.
 
 MAX_RESULT_CHARS = 50000
 
@@ -482,7 +482,7 @@ def _truncate_result(result:str) -> str:
 
 
 
-#----------延迟工具激活---------------------------
+# Deferred tool activation.
 _activated_tools: set[str] = set()
 
 
@@ -502,7 +502,7 @@ def get_deferred_tool_names(all_tools: list[ToolDef] | None = None) -> list[str]
     tools = all_tools if all_tools is not None else tool_definitions
     return [t["name"] for t in tools if t.get("deferred") and t["name"] not in _activated_tools]
 
-#执行shell命令
+# Execute a shell command.
 def _run_shell(inp: dict) -> str:
     try:
         timeout_ms = inp.get("timeout", 30000)
@@ -526,7 +526,7 @@ def _run_shell(inp: dict) -> str:
         return f"Error: {e}"
 
 
-#危险命令检测模式列表
+# Patterns used to detect dangerous commands.
 
 DANGEROUS_PATTERNS = [
     re.compile(r"\brm\s"),
@@ -549,7 +549,7 @@ DANGEROUS_PATTERNS = [
 def is_dangerous(command: str) -> bool:
     return any(p.search(command) for p in DANGEROUS_PATTERNS)
 
-#权限规则
+# Permission rules.
 def _parse_rule(rule: str) -> dict:
     m = re.match(r"^([a-z_]+)\((.+)\)$", rule)
     if m:
@@ -648,6 +648,11 @@ def check_permission(
     rule_result = _check_permission_rules(tool_name, inp)
     if rule_result == "deny":
         return {"action": "deny", "message": f"Denied by permission rule for {tool_name}"}
+    if mode == "plan" and tool_name not in READ_TOOLS | {"agent", "skill", "enter_plan_mode", "exit_plan_mode"}:
+        file_path = inp.get("file_path") or inp.get("path")
+        if tool_name == "write_file" and plan_file_path and file_path == plan_file_path:
+            return {"action": "allow"}
+        return {"action": "deny", "message": f"Blocked in plan mode: {tool_name}"}
     if rule_result == "allow":
         return {"action": "allow"}
 
@@ -702,8 +707,8 @@ def check_permission(
 
 
 
-#----------------执行工具调用-----------------------
-# 'agent' 和 'skill' 这两个工具在 agent.py 中处理，以避免循环依赖。"
+# Tool execution.
+# Handle agent and skill tools in agent.py to avoid circular imports.
 
 async def execute_tool(
     name: str, inp: dict, read_file_state: dict[str, float] | None = None
@@ -730,7 +735,7 @@ async def execute_tool(
                 verb = "writing" if name == "write_file" else "editing"
                 return f"Warning: {inp['file_path']} was modified externally since your last read. Please read_file again before {verb}."
 
-    #搜索和激活延迟加载的工具。
+    # Search for and activate deferred tools.
     if name == "tool_search":
         query = (inp.get("query") or "").lower()
         deferred = [t for t in tool_definitions if t.get("deferred")]
@@ -790,7 +795,7 @@ async def execute_tool(
 
     result = _truncate_result(handler(inp))
 
-    # 更新时间
+    # Update the timestamp.
     if name in ("write_file", "edit_file") and read_file_state is not None and not result.startswith("Error"):
         abs_path = str(_resolve_tool_path(inp["file_path"], must_exist=False).resolve())
         try:

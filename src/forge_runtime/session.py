@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +29,27 @@ def get_project_session_dir() -> Path:
 
 def save_session(session_id: str, data: dict[str, Any]) -> None:
     _ensure_dir()
-    (_session_dir() / f"{session_id}.json").write_text(json.dumps(data, indent=2, default=str))
+    path = _session_path(session_id)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, default=str)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _session_path(session_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
+        raise ValueError("Invalid session identifier")
+    return _session_dir() / f"{session_id}.json"
 
 
 def save_folded_session_memory(session_id: str, record: dict[str, Any]) -> None:
+    _session_path(session_id)
     d = get_project_session_dir()
     line = json.dumps(record, ensure_ascii=False, default=str)
     with (d / f"{session_id}.folded-memory.jsonl").open("a", encoding="utf-8") as f:
@@ -41,7 +61,7 @@ def save_folded_session_memory(session_id: str, record: dict[str, Any]) -> None:
 
 
 def load_session(session_id: str) -> dict[str, Any] | None:
-    path = _session_dir() / f"{session_id}.json"
+    path = _session_path(session_id)
     if not path.exists():
         return None
     try:

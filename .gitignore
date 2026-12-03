@@ -13,3 +13,9 @@ build/
 .forge/skill-evolution/
 .forge/tool-results/
 benchmark-runs/
+
+# Local benchmark datasets and runtime artifacts
+/data/benchmarks/
+.forge/folding-eval/
+.forge/plans/
+.forge/trusted-projects.json

@@ -23,7 +23,7 @@ from .skill_evolution import (
 
 @dataclass
 class SkillDefinition:
-    # 一个 skill 在程序内的统一表示，由 SKILL.md 的 frontmatter 和正文解析得到。
+    # Unified skill representation parsed from SKILL.md frontmatter and body.
     name: str
     description: str
     when_to_use: str | None = None
@@ -35,12 +35,12 @@ class SkillDefinition:
     skill_dir: str = ""
 
 
-# skills 只在首次读取时扫描磁盘，后续复用缓存；修改 skill 后需要重启或 reset。
+# Scan skills on first access and cache them; restart or reset after edits.
 _cached_skills: list[SkillDefinition] | None = None
 
 
 def execute_skill(skill_name:str, args:object)-> dict | None:
-    # skill 工具的执行入口：按名字找到 skill，并返回解析后的 prompt 和执行配置。
+    # Resolve the named skill and return its prompt and execution configuration.
     skill = get_skill_by_name(skill_name)
     if not skill:
         return None
@@ -65,14 +65,14 @@ def execute_skill(skill_name:str, args:object)-> dict | None:
 def resolve_skill_prompt(skill: SkillDefinition, args: object) -> str:
     import re
     prompt = skill.prompt_template
-    # 支持在 SKILL.md 正文中使用 $ARGUMENTS 或 ${ARGUMENTS} 引用用户参数。
+    # Substitute $ARGUMENTS or ${ARGUMENTS} in the skill body.
     prompt = re.sub(r"\$ARGUMENTS|\$\{ARGUMENTS\}", str(args or ""), prompt)
-    # 支持 skill 引用自己的目录，例如读取同目录下的 references/scripts。
+    # Allow skills to reference their own directory, including references and scripts.
     prompt = prompt.replace("${CLAUDE_SKILL_DIR}", skill.skill_dir)
     return prompt
 
 def get_skill_by_name(skill_name:str)->SkillDefinition | None:
-    # 通过 name 查找 skill；name 来自 frontmatter，没有写时使用目录名。
+    # Resolve names from frontmatter, falling back to the directory name.
     for s in discover_skills():
         if s.name == skill_name:
             return s
@@ -84,10 +84,10 @@ def discover_skills() -> list[SkillDefinition]:
         return _cached_skills
 
     skills: dict[str,SkillDefinition] = {}
-    # 用户级 skills 优先级最高：~/.forge/skills/<name>/SKILL.md
+    # User skills take priority: ~/.forge/skills/<name>/SKILL.md
     user_dir = get_forge_home() / "skills"
     _load_skills_from_dir(user_dir, "user", skills)
-    # 项目级 skills 优先级较低：<cwd>/.forge/skills/<name>/SKILL.md
+    # Project skills have lower priority: <cwd>/.forge/skills/<name>/SKILL.md
     project_dir = Path.cwd() / ".forge" / "skills"
     _load_skills_from_dir(project_dir, "project", skills, overwrite=False)
 
@@ -95,31 +95,31 @@ def discover_skills() -> list[SkillDefinition]:
     return _cached_skills
 
 def _load_skills_from_dir( base_dir: Path, source: str, skills:dict[str, SkillDefinition], overwrite: bool = True) -> None:
-    # 只加载目录形式的 skill，不加载 .forge/skills/foo.md 这种单文件形式。
+    # Load skill directories, not standalone files such as .forge/skills/foo.md.
     if not base_dir.is_dir():
         return
     for entry in base_dir.iterdir():
         if not entry.is_dir():
             continue
-        # 文件名必须是 SKILL.md，大小写要一致。
+        # Require the exact case-sensitive filename SKILL.md.
         skill_file = entry/  "SKILL.md"
         if not skill_file.exists():
             continue
         skill = _parse_skill_file(skill_file, source, str(entry))
         if skill:
-            # 项目级加载时 overwrite=False，避免覆盖同名用户级 skill。
+            # Use overwrite=False for project skills to preserve matching user skills.
             if not overwrite and skill.name in skills:
                 continue
             skills[skill.name] = skill
 
 def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefinition:
     try:
-        # SKILL.md = frontmatter 配置 + markdown 正文。
+        # SKILL.md contains frontmatter configuration followed by a Markdown body.
         raw = file_path.read_text()
         result = parse_frontmatter(raw)
         meta = result.meta
 
-        # name 没写时用目录名；user-invocable 默认 true；context 默认 inline。
+        # Defaults: directory name, user-invocable=true, context=inline.
         name = meta.get("name") or file_path.parent.name or "unknown"
         user_invocable = meta.get("user-invocable", "true") != "false"
         context = "fork" if meta.get("context") == "fork" else "inline"
@@ -127,7 +127,7 @@ def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefi
         allowed_tools: list[str] | None = None
         if "allowed-tools" in meta:
             raw_tools = meta["allowed-tools"]
-            # allowed-tools 支持 JSON 数组字符串，也支持逗号分隔。
+            # Accept allowed-tools as a JSON array string or a comma-separated list.
             if raw_tools.startswith("["):
                 try:
                     allowed_tools = json.loads(raw_tools)
@@ -153,16 +153,16 @@ def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefi
 
 
 def build_skill_descriptions() -> str:
-    # 把已加载的 skills 写进 system prompt，让模型知道哪些 skill 可用。
+    # Expose loaded skills in the system prompt.
     skills = discover_skills()
 
     lines = ["# Available Skills", ""]
     if not skills:
         lines.append("(No skills are currently registered.)")
         lines.append("")
-    # user_invocable=True 的 skill 主要给用户通过 /<name> 手动调用。
+    # User-invocable skills can be called manually through /<name>.
     invocable = [s for s in skills if s.user_invocable]
-    # user_invocable=False 的 skill 作为自动调用候选，模型根据 when_to_use 决定是否调用 skill 工具。
+    # The model selects automatic skills using when_to_use and the skill tool.
     auto_only = [s for s in skills if not s.user_invocable]
 
     if invocable:
@@ -193,21 +193,22 @@ def build_skill_descriptions() -> str:
 
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]{1,2}")
 _STOP_TOKENS = {
-    "请帮",
-    "帮我",
-    "我做",
-    "做一",
-    "一次",
-    "一下",
-    "这个",
-    "那个",
-    "一个",
-    "用户",
-    "问题",
-    "回答",
-    "生成",
-    "使用",
-    "需要",
+    # Unicode stop words retain multilingual trigger matching.
+    "\u8bf7\u5e2e",
+    "\u5e2e\u6211",
+    "\u6211\u505a",
+    "\u505a\u4e00",
+    "\u4e00\u6b21",
+    "\u4e00\u4e0b",
+    "\u8fd9\u4e2a",
+    "\u90a3\u4e2a",
+    "\u4e00\u4e2a",
+    "\u7528\u6237",
+    "\u95ee\u9898",
+    "\u56de\u7b54",
+    "\u751f\u6210",
+    "\u4f7f\u7528",
+    "\u9700\u8981",
 }
 
 
@@ -336,7 +337,7 @@ def format_retrieved_skill_context(query: str, *, limit: int = 3) -> tuple[str, 
 
 
 def reset_skill_cache() -> None:
-    # 测试或运行中刷新 skills 时使用；普通用户通常重启程序即可。
+    # Refresh the skill cache during tests or runtime; users can also restart.
     global _cached_skills
     _cached_skills = None
 

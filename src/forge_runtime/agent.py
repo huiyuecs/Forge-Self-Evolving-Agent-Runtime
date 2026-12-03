@@ -53,7 +53,7 @@ from forge_runtime.ui import (
     stop_spinner,
 )
 
-# 指数退避重试
+# Retry with exponential backoff.
 
 
 def _is_retryable(error: Exception) -> bool:
@@ -113,7 +113,7 @@ def _get_context_windows(model:str)->int:
     return MODEL_CONTEXT.get(model, 200000)
 
 
-#多层级压缩常数
+# Constants for staged context compression.
 SNIP_THRESHOLD = 0.60
 AUTO_COMPACT_THRESHOLD = 0.70
 SNIP_PLACEHOLDER = "[Content snipped - re-read if needed]"
@@ -134,7 +134,7 @@ def _get_max_output_tokens(model: str) -> int:
         return 32000
     return 16384
 
-#转换tool的形式到openai
+# Convert tool schemas to the OpenAI format.
 def _to_openai_tools(tools: list[ToolDef]) -> list[dict]:
     return [
         {
@@ -169,9 +169,12 @@ class Agent:
         self.model = model
         self.use_openai = bool(api_base)
         self.is_sub_agent = is_sub_agent
-        self.tools = custom_tools or tool_definitions
+        self.tools = list(tool_definitions if custom_tools is None else custom_tools)
+        self._api_key = api_key
+        self._anthropic_base_url = anthropic_base_url
         self.max_cost_usd = max_cost_usd
         self.max_turns = max_turns
+        self.autonomous_folding = True
         self.confirm_fn = confirm_fn
         self._custom_system_prompt = custom_system_prompt
         self.effective_window=_get_context_windows(model) -20000
@@ -186,39 +189,39 @@ class Agent:
 
 
         self._aborted = False
-        #存储异步任务
+        # Track asynchronous tasks.
         self._current_task:asyncio.Task | None = None
-        #权限白名单
+        # Allowed tools.
         self._confirmed_paths: set[str] = set()
 
 
-        # 计划模式”（Plan Mode）状态的变量
+        # State retained while plan mode is active.
         self._pre_plan_mode: str | None=None
         self._plan_file_path: str | None=None
         self._plan_approval_fn : Callable[[str], Awaitable[bool]] | None=None
         self._context_cleared : bool=False
 
-        #思考模式
+        # Thinking mode.
         self._thinking_mode = self._resolve_thinking_mode()
 
-        #子agent的输出缓存
+        # Buffer subagent output.
         self._output_buffer: list[str] | None=None
         self._turn_output_buffer: list[str] | None = None
 
-        # 编辑前读取
+        # Require a read before editing.
         self._read_file_state: dict[str, float] ={}
 
-        #MCP集成
+        # MCP integration.
         self._mcp_manager = McpManager()
         self._mcp_initialized = False
 
-        #记忆回溯
-        #记忆agent已经回答过的信息
+        # Memory recall.
+        # Track memories already surfaced by the agent.
         self._already_surfaced_memories: set[str] = set()
-        #当前会话占用的字节数
+        # Bytes of memory injected into this session.
         self._session_memory_bytes = 0
 
-        #区分message的历史消息
+        # Distinguish message histories.
         self._anthropic_messages: list[str] = []
         self._openai_messages: list[str] = []
         self._last_retrieved_skill_reference: dict[str, Any] | None = None
@@ -232,7 +235,7 @@ class Agent:
         self._same_tool_repeat_count: int = 0
         self._last_tool_name: str = ""
 
-        #构建系统提示词
+        # Build the system prompt.
         self._base_system_prompt = custom_system_prompt or build_system_prompt()
 
         if self.permission_mode == "plan":
@@ -241,7 +244,7 @@ class Agent:
         else:
             self._system_prompt = self._base_system_prompt
 
-        #初始化大模型客户端
+        # Initialize the model client.
         if self.use_openai:
             self._openai_client = openai.AsyncOpenAI(base_url=api_base, api_key=api_key)
             self._anthropic_client = None
@@ -257,7 +260,7 @@ class Agent:
 
         self._refresh_runtime_system_prompt()
 
-    #判断返回模型的思考模式
+    # Determine the model's thinking mode.
     def _resolve_thinking_mode(self) -> str:
         if not self.thinking:
             return "disabled"
@@ -279,7 +282,7 @@ class Agent:
         m = self.model.lower()
         return "opus-4-6" in m or "sonnet-4-6" in m
 
-    #生成一个用于保存 AI 计划（Plan）的 Markdown 文件的绝对路径。
+    # Generate an absolute Markdown path for the agent's plan.
     def _generate_plan_file_path(self) -> str:
         d = get_forge_home() / "plans"
         d.mkdir(parents=True, exist_ok=True)
@@ -306,12 +309,12 @@ class Agent:
 
     IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask the user to approve — exit_plan_mode handles that."""
 
-    #判断当前的任务所有的任务是否完成
+    # Check whether all tasks are complete.
     @property
     def is_processing(self)->bool:
         return self._current_task is not None and not self._current_task.done()
 
-    #大模型调用的工厂方法,构建一个用于记忆召回（memory recall）的 sideQuery 可调用对象，兼容anthropic, openai。
+    # Build an Anthropic or OpenAI side-query callable for memory recall.
     def _build_side_query(self, *, max_tokens: int = 256):
         if self._anthropic_client:
             client = self._anthropic_client
@@ -361,7 +364,7 @@ class Agent:
                 return content
             return _sq_openai
         return None
-    #异步任务取消（Abort）
+    # Cancel asynchronous work.
     def abort(self) -> None:
         self._aborted = True
         if self._current_task and not self._current_task.done():
@@ -374,24 +377,9 @@ class Agent:
         self._plan_approval_fn = fn
 
 
-    #计划模式开关（“状态切换与现场保护”机制）
+    # Toggle plan mode while preserving the previous state.
     def toggle_plan_mode(self) -> str:
-        """
-               1. 退出计划模式（从 plan 切回原模式）
-               当当前模式已经是 plan 时，执行 if 分支：
-               恢复之前的状态：self.permission_mode = self._pre_plan_mode or "default"。
-                   在进入计划模式时，程序会把原本的模式保存在 _pre_plan_mode 里。退出时，就把它重新拿出来赋值回去，恢复到切换前的状态。
-               清理计划模式的痕迹：把 _pre_plan_mode 和 _plan_file_path（计划文件路径）清空，并将系统提示词 _system_prompt 恢复为最基础的 _base_system_prompt。
-               同步 OpenAI 消息：如果底层使用的是 OpenAI 接口，它还会同步更新消息列表里的第一条系统提示词，确保 AI 的上下文也跟着切换回来。
-               反馈返回：打印退出提示，并返回恢复后的模式名称。
-
-               2. 进入计划模式（从其他模式切入 plan）
-       当当前模式不是 plan 时，执行 else 分支：
-       保护当前现场：self._pre_plan_mode = self.permission_mode。先把当前正在使用的模式（比如正常模式或自动接受模式）暂存起来，方便以后能原路返回。
-       切换并初始化：将当前模式设为 "plan"，生成一个专属的计划文件路径，并扩展系统提示词。通过拼接 _build_plan_mode_prompt()，给 AI 注入“只动脑不动手、输出结构化计划”的专属指令。
-       同步 OpenAI 消息：同样地，如果使用 OpenAI，也会实时更新上下文里的系统提示词。
-       反馈与返回：打印进入提示（包含计划文件的路径），并返回 "plan"。
-        """
+        """Toggle plan mode. On entry, preserve the current permission mode, create a plan path, and extend the system prompt with planning instructions. On exit, restore the previous mode and base prompt and clear plan state. Synchronize the OpenAI system message after either transition and report the resulting mode."""
         if self.permission_mode == "plan":
             self.permission_mode = self._pre_plan_mode or "default"
             self._pre_plan_mode = None
@@ -412,10 +400,10 @@ class Agent:
     def get_token_usage(self) -> dict:
         return {"input":self.total_input_tokens, "output":self.total_output_tokens}
 
-    #主入口
+    # Main entry point.
 
     async def  chat(self, user_message:str)->None:
-        #懒加载MCP服务在第一次chat的时候
+        # Load MCP services lazily on the first chat.
         if not self._mcp_initialized and not self.is_sub_agent:
             self._mcp_initialized = True
             try:
@@ -464,14 +452,16 @@ class Agent:
 
 
 
-   #执行一次对话，收集本轮模型输出文本，并返回本轮消耗的 token 数
-    async def run_once(self, prompt:str)->None:
+   # Run one turn, collect its output, and return token usage.
+    async def run_once(self, prompt: str) -> dict[str, Any]:
         self._output_buffer = []
         prev_in = self.total_input_tokens
         prev_out = self.total_output_tokens
-        await self.chat(prompt)
-        text = "".join(self._output_buffer)
-        self._output_buffer = None
+        try:
+            await self.chat(prompt)
+            text = "".join(self._output_buffer)
+        finally:
+            self._output_buffer = None
         return {
             "text": text,
             "tokens":{
@@ -480,8 +470,8 @@ class Agent:
             },
         }
 
-    #输出工具：统一处理模型输出文本。根据当前是否处于“收集输出”的模式
-    # 决定是把文本存进缓冲区，还是直接打印到终端。
+    # Route model text according to the output collection mode.
+    # Buffer the text or print it to the terminal.
     def _emit_text(self, text:str)->None:
         text = _safe_utf8_text(text)
         if self._turn_output_buffer is not None:
@@ -758,11 +748,11 @@ class Agent:
         print_info(
             f"Tokens: {self.total_input_tokens} in / {self.total_output_tokens} out\n  Estimated cost: ${total:.4f}{budget_info}{turn_info}")
 
-    #获取当前的花费，
+    # Get the current cost.
     def _get_current_cost_usd(self) -> float:
         return (self.total_input_tokens / 1_000_000) * 3 + (self.total_output_tokens / 1_000_000) * 15
 
-    #检查预算
+    # Check the budget.
     def _check_budget(self) -> dict:
         if self.max_cost_usd is not None and self._get_current_cost_usd() >= self.max_cost_usd:
             return {"exceeded": True, "reason": f"Cost limit reached (${self._get_current_cost_usd():.4f} >= ${self.max_cost_usd})"}
@@ -770,15 +760,23 @@ class Agent:
             return {"exceeded": True, "reason": f"Turn limit reached ({self.current_turns} >= {self.max_turns})"}
         return {"exceeded": False}
 
-    #压缩会话
+    # Compact the conversation.
     async def compact(self)->None:
         compacted = await self._compact_conversation(trigger="manual")
         if not compacted:
             print_info("Nothing to compact yet.")
 
 
-    #恢复会话信息
+    # Restore the conversation.
     def restore_session(self, data:dict)->None:
+        metadata = data.get("metadata", {})
+        if metadata.get("id"):
+            self.session_id = metadata["id"]
+        self.session_start_time = metadata.get("startTime", self.session_start_time)
+        usage = data.get("usage", {})
+        self.total_input_tokens = usage.get("input", 0)
+        self.total_output_tokens = usage.get("output", 0)
+        self.current_turns = usage.get("turns", 0)
         if data.get("anthropicMessages"):
             self._anthropic_messages = self._normalize_anthropic_messages(_sanitize_for_utf8(data["anthropicMessages"]))
         if data.get("openaiMessages"):
@@ -789,7 +787,7 @@ class Agent:
 
 
 
-#整理 Anthropic 的历史消息，修正部分角色错误，并丢弃不合法的工具调用消息。
+# Normalize Anthropic roles and discard invalid tool-call messages.
     def _normalize_anthropic_messages(self, messages: list[dict]) -> list[dict]:
         role_normalized = []
         for msg in messages:
@@ -857,12 +855,16 @@ class Agent:
                 "anthropicMessages": _sanitize_for_utf8(self._anthropic_messages) if not self.use_openai else None,
                 "openaiMessages": _sanitize_for_utf8(self._openai_messages) if self.use_openai else None,
                 "foldedSessionMemories": _sanitize_for_utf8(self._folded_session_memories),
+                "usage": {"input": self.total_input_tokens, "output": self.total_output_tokens,
+                          "turns": self.current_turns},
             })
         except Exception:
             pass
 
-    #自动压缩
+    # Automatic context compression.
     async def _check_and_compact(self)->None:
+        if not self.autonomous_folding:
+            return
         if self.last_input_token_count > self.effective_window * AUTO_COMPACT_THRESHOLD:
             print_info("Context window filling up, compacting conversation...")
             await self._compact_conversation(trigger="auto")
@@ -932,8 +934,10 @@ class Agent:
         except Exception:
             pass
 
-    #多层级压缩流水线
+    # Staged compression pipeline.
     def _run_compression_pipeline(self)->None:
+        if not self.autonomous_folding:
+            return
         if self.use_openai:
             self._budget_tool_results_openai()
             self._snip_stale_results_openai()
@@ -943,38 +947,38 @@ class Agent:
             self._snip_stale_results_anthropic()
             self._microcompact_anthropic()
 
-    #第一层级压缩，预算压缩
+    # Stage one: enforce tool-output budgets.
     def _budget_tool_results_anthropic(self)->None:
-        #计算利用率：utilization = 已用Token / 有效窗口大小。
+        # Utilization is used tokens divided by the effective context window.
         utilization = self.last_input_token_count / self.effective_window if self.effective_window else 0
-        #如果利用率低于 50%，说明空间还很充裕，直接返回，不做任何处理。
+        # Skip compression below 50% utilization.
         if utilization < 0.5:
             return
-        #动态预算（Budget）：危急状态（>70%）：如果利用率很高，允许单个工具结果保留 15,000 个字符。
-        # 警戒状态（50%-70%）：如果利用率中等，只允许保留 30000 个字符。
+        # Above 70% utilization, retain up to 15,000 characters per tool result.
+        # Between 50% and 70%, retain up to 30,000 characters.
         budget = 15000 if utilization > 0.7 else 30000
 
         for msg in self._anthropic_messages:
 
-            #只处理 role 为 "user" 的消息。在工具调用流程中，工具的执行结果通常是以“用户”的身份反馈给模型的。
+            # Process user messages, which carry Anthropic tool results.
 
             if msg.get("role") != "user" or not isinstance(msg.get("content"), list):
                 continue
             for block in msg["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("content"), str) and len(block["content"]) > budget:
-                    #计算保留长度 (keep)：keep = (budget - 80) // 2 这里预留了约 80 个字符的空间给中间的提示语，剩下的长度平分给开头和结尾。
+                    # Reserve 80 characters for the notice; split the remaining budget between head and tail.
                     keep = (budget - 80) // 2
-                    #重组新内容 = 开头部分 + 提示语 + 结尾部分
+                    # Reassemble the head, truncation notice, and tail.
                     block["content"] = block["content"][:keep] + f"\n\n[... budgeted: {len(block['content']) - keep * 2} chars truncated ...]\n\n" + block["content"][-keep:]
 
     def _budget_tool_results_openai(self)->None:
-        #计算利用率：utilization = 已用Token / 有效窗口大小。
+        # Utilization is used tokens divided by the effective context window.
         utilization = self.last_input_token_count / self.effective_window if self.effective_window else 0
-        #如果利用率低于 50%，说明空间还很充裕，直接返回，不做任何处理。
+        # Skip compression below 50% utilization.
         if utilization < 0.5:
             return
-        #动态预算（Budget）：危急状态（>70%）：如果利用率很高，允许单个工具结果保留 15,000 个字符。
-        # 警戒状态（50%-70%）：如果利用率中等，只允许保留 30000 个字符。
+        # Above 70% utilization, retain up to 15,000 characters per tool result.
+        # Between 50% and 70%, retain up to 30,000 characters.
         budget = 15000 if utilization > 0.7 else 30000
 
         for msg in self._openai_messages:
@@ -983,7 +987,7 @@ class Agent:
                 msg["content"] = msg["content"][:keep] + f"\n\n[... budgeted: {len(msg['content']) - keep * 2} chars truncated ...]\n\n" + msg["content"][-keep:]
 
 
-    #第二级策略：修剪过期的工具执行结果
+    # Stage two: prune obsolete tool results.
     def _snip_stale_results_anthropic(self) -> None:
         utilization = self.last_input_token_count / self.effective_window if self.effective_window else 0
         if utilization < SNIP_THRESHOLD:
@@ -996,7 +1000,7 @@ class Agent:
             for bindex, block in enumerate(msg["content"]):
                 if isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("content"), str) and block["content"] != SNIP_PLACEHOLDER:
                     tool_use_id = block.get("tool_use_id")
-                    # 对每个 tool_result，通过 tool_use_id 反查它来自哪个工具
+                    # Resolve each tool_result to its tool through tool_use_id.
                     tool_info = self._find_tool_use_by_id(tool_use_id)
                     if tool_info and tool_info["name"] in SNIPPABLE_TOOLS:
                         results.append({"mindex": mindex, "bindex": bindex, "name": tool_info["name"], "file_path": tool_info.get("input", {}).get("file_path")})
@@ -1010,7 +1014,7 @@ class Agent:
         for i, r in enumerate(results):
             if r["name"] == "read_file" and r.get("file_path"):
                 seen_files.setdefault(r["file_path"], []).append(i)
-        #如果一个文件被读取了多次，只保留最后一次读取的结果，把前面几次读取的内容全部标记为“修剪”（Snip）。
+        # Keep only the latest read of each file; mark earlier reads as snipped.
         for indices in seen_files.values():
             if len (indices) >1 :
                 for j in indices[:-1]:
@@ -1038,10 +1042,10 @@ class Agent:
         for i in range(snip_count):
             self._openai_messages[tool_msgs[i]]["content"] = SNIP_PLACEHOLDER
 
-    #微压缩
+    # Microcompaction.
 
-    #基于“时间”的上下文瘦身策略，
-    #如果已经很久没说话了，说明之前的工具执行结果你已经看完了，那就把它们清理掉，腾出空间
+    # Reduce context based on elapsed time.
+    # After a long idle interval, clear older tool results to reclaim space.
 
     def _microcompact_anthropic(self) -> None:
         if not self.last_api_call_time or (time.time() - self.last_api_call_time) < MICROCOMPACT_IDLE_S:
@@ -1080,13 +1084,13 @@ class Agent:
                 if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id") == tool_use_id:
                     return {"name": block["name"], "input": block.get("input", {})}
 
-    #大结果持久化
-    #如果工具返回的结果太大（超过 30KB），不要硬塞进上下文里，而是把它存成一个临时文件。
-    # 然后在对话里只留一个‘文件路径’和‘内容预览’。如果模型后面还需要看完整内容，它可以再次调用工具去读取这个文件
+    # Persist large results.
+    # Store tool results larger than 30 KB in a temporary file.
+    # Keep a path and preview in context; the model can read the full file later.
 
     def _persist_large_result(self, tool_name: str, result: str) -> str:
         THRESHOLD = 30 * 1024  # 30 KB
-        #转换成字节
+        # Encode as bytes.
         if (len (result.encode())) <= THRESHOLD:
             return result
 
@@ -1107,9 +1111,11 @@ class Agent:
             f"Preview (first 200 lines):\n{preview}"
         )
 
-    #执行工具入口
+    # Tool execution entry point.
 
     async def _execute_tool_call(self, name: str, inp: dict) -> str:
+        if name not in {tool["name"] for tool in get_active_tool_definitions(self.tools)}:
+            return f"Tool not available to this agent: {name}"
         if name == "compact_context":
             return await self._execute_compact_context_tool(inp)
         if name in ("enter_plan_mode", "exit_plan_mode"):
@@ -1154,14 +1160,14 @@ class Agent:
         if not result:
             return f"Unknown skill: {inp.get('skill_name', '')}"
 
-        #fork 表示这个 skill 不直接把 prompt 塞回当前对话，而是要启动一个子 Agent 单独完成任务。
+        # A forked skill runs in a separate subagent rather than injecting into the current conversation.
         if result["context"] == "fork":
-            # result["allowed_tools"] - 直接访问
+            # Access the required allowed_tools key directly.
             tools = (
                 [t for t in self.tools if t["name"] in  result["allowed_tools"] ]
-                #result.get("allowed_tools") - 安全访问
-                # 存在key：返回对应的值（可能是 None、[]、["tool1"] 等）
-                # 不存在key：返回 None（不会抛异常）
+                # Read the optional allowed_tools key safely.
+                # Return the stored value when the key exists, including None or an empty list.
+                # Return None for a missing key without raising an exception.
                 if result.get("allowed_tools")
                 else  [t for t in self.tools if t["name"] != "agent"]
             )
@@ -1170,20 +1176,28 @@ class Agent:
             sub_agent = Agent(
                 model=self.model,
                 api_base=str(self._openai_client.base_url) if self.use_openai and self._openai_client else None,
+                api_key=self._api_key,
+                anthropic_base_url=self._anthropic_base_url,
                 custom_system_prompt=result["prompt"],
                 custom_tools=tools,
                 is_sub_agent=True,
-                permission_mode="plan" if self.permission_mode == "plan" else "bypassPermissions",
+                permission_mode=self.permission_mode,
+                confirm_fn=self.confirm_fn,
+                max_turns=max(0, self.max_turns - self.current_turns) if self.max_turns is not None else None,
+                max_cost_usd=max(0, self.max_cost_usd - self._get_current_cost_usd()) if self.max_cost_usd is not None else None,
             )
             try:
                 sub_result = await sub_agent.run_once(inp.get("args") or "Execute this skill task.")
-                self.total_input_tokens += sub_result["tokens"]["input"]
-                self.total_output_tokens += sub_result["tokens"]["output"]
                 print_sub_agent_end("skill-fork", inp.get("skill_name", ""))
                 return sub_result["text"] or "(Skill produced no output)"
             except Exception as e:
                 print_sub_agent_end("skill-fork", inp.get("skill_name", ""))
                 return f"Skill fork error: {e}"
+            finally:
+                self.total_input_tokens += sub_agent.total_input_tokens
+                self.total_output_tokens += sub_agent.total_output_tokens
+                self.current_turns += sub_agent.current_turns
+                await sub_agent.aclose()
 
         return f'[Skill "{inp.get("skill_name", "")}" activated]\n\n{result["prompt"]}'
 
@@ -1205,7 +1219,7 @@ class Agent:
             plan_content = "(No plan file found)"
             if self._plan_file_path and Path(self._plan_file_path).exists():
                 plan_content = self._plan_file_path
-            # 交互式审批流程（如果有审批函数）
+            # Interactive approval flow, when an approval callback is available.
             if self._plan_approval_fn:
                 result = self._plan_approval_fn(plan_content)
                 choice = result.get("choice", "manual-execute")
@@ -1225,7 +1239,7 @@ class Agent:
                 else:  # manual-execute
                     target_mode = self._pre_plan_mode or "default"
 
-                #离开计划模式
+                # Exit plan mode.
                 self._pre_plan_mode = target_mode
                 self._pre_plan_mode = None
                 saved_plan_path = self._plan_file_path
@@ -1250,7 +1264,7 @@ class Agent:
                     f"## Approved Plan:\n{plan_content}\n\n"
                     f"Proceed with implementation."
                 )
-            # 没有审批函数时的回退（例如子代理）
+            # Fallback when no approval callback exists, such as in a subagent.
             self.permission_mode = self._pre_plan_mode or "default"
             self._pre_plan_mode = None
             self._plan_file_path = None
@@ -1264,7 +1278,7 @@ class Agent:
         return f"Unknown plan mode tool: {name}"
 
     def _clear_history_keep_system(self) -> None:
-        """清空历史信息，但是保留系统prompt."""
+        """Clear history while retaining the system prompt."""
         self._anthropic_messages = []
         self._openai_messages = []
         if self.use_openai:
@@ -1283,34 +1297,54 @@ class Agent:
         print_sub_agent_start(agent_type, description)
 
         config = get_sub_agent_config(agent_type)
+        parent_tools = {tool["name"] for tool in self.tools}
 
         sub_agent = Agent(
             model=self.model,
             api_base=str(self._openai_client.base_url) if self.use_openai and self._openai_client else None,
+            api_key=self._api_key,
+            anthropic_base_url=self._anthropic_base_url,
             custom_system_prompt=config["system_prompt"],
-            custom_tools=config["tools"],
+            custom_tools=[tool for tool in config["tools"] if tool["name"] in parent_tools],
             is_sub_agent=True,
-            permission_mode="plan" if self.permission_mode == "plan" else "bypassPermissions",
+            permission_mode=self.permission_mode,
+            confirm_fn=self.confirm_fn,
+            max_turns=max(0, self.max_turns - self.current_turns) if self.max_turns is not None else None,
+            max_cost_usd=max(0, self.max_cost_usd - self._get_current_cost_usd()) if self.max_cost_usd is not None else None,
         )
         try:
             result = await sub_agent.run_once(prompt)
-            self.total_input_tokens += result["tokens"]["input"]
-            self.total_output_tokens += result["tokens"]["output"]
             print_sub_agent_end(agent_type, description)
             return result["text"] or "(Sub-agent produced no output)"
         except Exception as e:
             print_sub_agent_end(agent_type, description)
             return f"Sub-agent error: {e}"
+        finally:
+            self.total_input_tokens += sub_agent.total_input_tokens
+            self.total_output_tokens += sub_agent.total_output_tokens
+            self.current_turns += sub_agent.current_turns
+            await sub_agent.aclose()
 
-#--------------Anthropic 后端---------------
+    async def aclose(self) -> None:
+        for task in self._background_skill_tasks:
+            task.cancel()
+        if self._background_skill_tasks:
+            await asyncio.gather(*self._background_skill_tasks, return_exceptions=True)
+        await self._mcp_manager.disconnect_all()
+        if self._openai_client:
+            await self._openai_client.close()
+        if self._anthropic_client:
+            await self._anthropic_client.close()
+
+# Anthropic backend.
     async def  _chat_anthropic(self, user_message: str) -> None:
         self._anthropic_messages = self._normalize_anthropic_messages(_sanitize_for_utf8(self._anthropic_messages))
         user_message = _safe_utf8_text(user_message)
-        # 先把本轮用户输入放入 Anthropic 消息历史，后续每轮模型调用都会带上这段上下文。
+        # Append the user's input to Anthropic history for subsequent model calls.
         self._anthropic_messages.append({"role": "user", "content": user_message})
 
-        # 异步内存预取：主 agent 才需要查 memory，sub agent 不额外注入记忆。
-        # 这里只启动后台任务，不阻塞当前模型调用流程。
+        # Prefetch memory for the main agent only; subagents do not inject additional memory.
+        # Start background work without blocking the model request.
         memory_prefetch:MemoryPrefetch | None = None
         if not self.is_sub_agent:
             sq = self._build_side_query()
@@ -1320,15 +1354,15 @@ class Agent:
                     self._already_surfaced_memories, self._session_memory_bytes,
                 )
         while True:
-            # 外部请求中止时，结束整个 agent loop。
+            # Stop the agent loop when an external cancellation arrives.
             if self._aborted:
                 break
 
-            # 每轮调用模型前尝试压缩上下文，避免消息历史过长。
+            # Compact context before each model call to bound history size.
             self._run_compression_pipeline()
 
-            # 如果记忆预取任务已经完成，就把取回来的 memory 内容追加到最后一条用户消息里。
-            # consumed 用来保证同一批 memory 只注入一次。
+            # Append recalled memory to the last user message once prefetch finishes.
+            # The consumed flag prevents injecting the same memory twice.
             if memory_prefetch and memory_prefetch.settled and not memory_prefetch.consumed:
                 memory_prefetch.consumed = True
                 try:
@@ -1340,68 +1374,61 @@ class Agent:
                         if last and last.get("role") == "user":
                             content = last.get("content", "")
                             if isinstance(content, str):
-                                # 字符串不可变，需要重新赋值回 message。
+                                # Strings are immutable; assign the updated value back to the message.
                                 last["content"] = content + "\n\n" + injection_text
                             elif isinstance(content, list):
-                                # list 是可变对象，append 会直接修改 last["content"] 指向的列表。
+                                # Appending mutates the list stored in last["content"].
                                 content.append({"type": "text", "text": injection_text})
                         else:
-                            # 如果最后一条不是 user message，就单独追加一条用户消息承载 memory。
+                            # If the last message is not a user message, append one to carry the memory.
                             self._anthropic_messages.append({"role": "user", "content": injection_text})
 
                         for m in memories:
-                            # 记录本 session 已经注入过的 memory，后续检索时可避免重复 surfaced。
+                            # Record surfaced memories to avoid recalling them again in this session.
                             self._already_surfaced_memories.add(m.path)
                             self._session_memory_bytes += m.size
                 except Exception:
-                    # memory 注入失败不应该中断主对话流程。
+                    # A memory injection failure must not interrupt the conversation.
                     pass
 
             if not self.is_sub_agent:
                 start_spinner()
 
 
-            # 保存“提前执行”的工具任务。key 是 Anthropic 返回的 tool_use block id。
+            if self._check_budget()["exceeded"]:
+                break
+
+            # Track speculative tool tasks by Anthropic tool_use block ID.
             early_executions: dict[str, asyncio.Task] = {}
 
 
-            def _on_tool_block(block:dict):
-                # 流式响应中一旦完整收到 tool_use block，如果工具是并发安全且权限允许，
-                # 就可以提前开始执行，减少等待完整模型响应后的空档时间。
-                if block["name"] in CONCURRENCY_SAFE_TOOLS:
-                    perm = check_permission(block["name"], block["input"], self.permission_mode, self._plan_file_path)
-                    if perm["action"]=="allow":
-                        task =asyncio.create_task(self._execute_tool_call(block["name"], block["input"]))
-                        early_executions[block["id"]] = task
-
-
-            # 调用 Anthropic 流式接口；流式过程中完成 tool block 时会触发 _on_tool_block。
-            response = await self._call_anthropic_stream(on_tool_block_complete=_on_tool_block)
+            # Stream the Anthropic response and call _on_tool_block when a tool block completes.
+            response = await self._call_anthropic_stream()
             if not self.is_sub_agent:
                 stop_spinner()
 
-            # 记录本次模型调用的耗时点和 token 消耗，用于成本展示与预算控制。
+            # Record request timing and token usage for cost display and budget checks.
             self.last_api_call_time = time.time()
             self.total_input_tokens += response.usage.input_tokens
             self.total_output_tokens += response.usage.output_tokens
             self.last_input_token_count = response.usage.input_tokens
 
-            # Anthropic 的响应内容里可能混有 text block 和 tool_use block，这里只挑出工具调用。
+            # Select tool calls from the mixed text and tool_use response blocks.
             tool_uses = [b for b in response.content if b.type == "tool_use"]
 
-            # 把模型返回的所有 content block 写入消息历史，后续 tool_result 要与这些 tool_use 对应。
+            # Save all response blocks so later tool results can match their tool calls.
             self._anthropic_messages.append({
                 "role": "assistant",
                 "content": [self._block_to_dict(b) for b in response.content],
             })
 
-            # 没有工具调用，说明模型已经给出最终回复，本轮对话结束。
+            # With no tool calls, the final response ends this turn.
             if not tool_uses:
                 if not self.is_sub_agent:
                     print_cost(self.total_input_tokens, self.total_output_tokens)
                 break
 
-            # 有工具调用时，进入下一轮工具执行。这里同时检查 turn/budget 限制。
+            # When tools are present, check turn and budget limits before executing them.
             self.current_turns += 1
             budget = self._check_budget()
             if budget["exceeded"]:
@@ -1420,20 +1447,20 @@ class Agent:
                 break
 
 
-            # 收集本轮所有工具结果，之后作为 tool_result 消息回传给模型。
+            # Collect all tool results to send back to the model.
             tool_results: list[dict] = []
             context_break = False
 
             for tu in tool_uses:
-                # context_break 表示某个工具执行期间清理了上下文，需要停止继续处理本轮剩余工具。
+                # A context break stops the remaining tools in the current turn.
                 if context_break or self._aborted:
                     break
 
-                # 将工具入参转为普通 dict，便于权限检查、打印和实际执行。
+                # Convert tool arguments to a dict for permission checks, display, and execution.
                 inp = dict(tu.input) if hasattr(tu, "items") else tu.input
                 print_tool_call(tu.name, inp)
 
-                # 如果这个工具已经在流式阶段提前开始执行，这里只需要等待它完成并收集结果。
+                # Await any tool already started during streaming and collect its result.
                 early_task = early_executions.get(tu.id)
                 if early_task:
                     try:
@@ -1447,11 +1474,11 @@ class Agent:
                     tool_results.append({"type": "tool_result", "tool_use_id": tu.id, "content": res})
                     continue
 
-                # 如果不是提前执行的工具，就在真正执行前做权限检查。
+                # Check permissions before starting tools that have not already executed.
 
                 perm = check_permission(tu.name, inp, self.permission_mode, self._plan_file_path)
                 if perm["action"] == "deny":
-                    # 权限拒绝时，也要返回一个 tool_result，让模型知道该工具调用失败的原因。
+                    # Return a tool_result explaining permission denial to the model.
                     print_info(f"Denied: {perm.get('message', '')}")
                     self._record_tool_outcome(tu.name, False)
                     tool_results.append({"type": "tool_result", "tool_use_id": tu.id,
@@ -1459,7 +1486,7 @@ class Agent:
                     continue
 
                 if perm["action"] == "confirm" and perm.get("message") and perm["message"] not in self._confirmed_paths:
-                    # 高风险操作需要用户确认；同一个 message 确认过后会缓存，避免重复询问。
+                    # Cache confirmation for the same message to avoid repeated approval requests.
                     confirmed = await self._confirm_dangerous(perm["message"])
                     if not confirmed:
                         self._record_tool_outcome(tu.name, False)
@@ -1468,7 +1495,7 @@ class Agent:
                         continue
                     self._confirmed_paths.add(perm["message"])
 
-                # 权限通过后执行工具，并把大输出持久化为可回传的摘要或引用。
+                # Execute approved tools and persist large outputs as summaries or references.
                 try:
                     raw = await self._execute_tool_call(tu.name, inp)
                 except Exception as e:
@@ -1479,24 +1506,24 @@ class Agent:
                 self._record_tool_outcome(tu.name, not self._looks_like_tool_failure(tu.name, raw, res))
 
                 if self._context_cleared:
-                    # 工具执行过程中如果清理了上下文，就把结果作为新的用户消息写入，
-                    # 并停止继续处理本轮剩余工具，避免旧上下文和新上下文混在一起。
+                    # If a tool clears context, append its result as a new user message.
+                    # Stop the remaining tools to avoid mixing old and new context.
                     self._context_cleared = False
                     self._anthropic_messages.append({"role": "user", "content": res})
                     context_break = True
                     break
 
-                # Anthropic 要求 tool_result 使用 tool_use_id 对应到前面的 tool_use block。
+                # Match each Anthropic tool_result to its preceding tool_use_id.
                 tool_results.append({"type": "tool_result", "tool_use_id": tu.id, "content": res})
 
             if not context_break and tool_results:
-                # Anthropic 要求 assistant/tool_use 后面紧跟一条 user/tool_result 消息，
-                # 且这条消息必须包含本轮所有 tool_use 的对应结果。
+                # Anthropic requires a user/tool_result message immediately after assistant/tool_use.
+                # That message must contain a result for every tool call in the turn.
                 self._anthropic_messages.append({"role": "user", "content": tool_results})
 
             self._context_cleared = False
 
-            # 工具结果可能很长，每轮工具执行后检查是否需要压缩上下文。
+            # Check context size after each batch of potentially large tool results.
             self._refresh_runtime_system_prompt()
             await self._check_and_compact()
 
@@ -1522,7 +1549,7 @@ class Agent:
                 "tools": _sanitize_for_utf8(get_active_tool_definitions(self.tools)),
                 "messages": _sanitize_for_utf8(self._anthropic_messages),
             }
-            #如果开启了思考模式，就给 Anthropic 请求加上 thinking 参数。
+            # Add the thinking parameter when thinking mode is enabled.
             if self._thinking_mode  in ("adaptive", "enabled"):
                 create_params["thinking"]={"type": "enabled", "budget_tokens": max_output - 1}
 
@@ -1534,43 +1561,43 @@ class Agent:
                 async for event in stream:
                     if not hasattr(event, 'type'):
                         continue
-                    # 当事件是工具调用开始：
+                    # Handle the start of a tool call.
                     if event.type == "content_block_start":
                         cb = getattr(event, 'content_block', None)
-                        #如果 block 类型是 tool_use，就记录这个工具调用：
+                        # Record blocks whose type is tool_use.
                         if cb and getattr(cb, 'type', None) == "tool_use":
-                            #因为工具参数 JSON 是流式分片返回的，所以先准备一个空字符串 input_json。
+                            # Initialize input_json to collect streamed argument fragments.
                             tool_blocks_by_index[event.index]= {
                                 "id": cb.id, "name": cb.name, "input_json": "",
                             }
-                    #当事件是内容增量，分三种情况。
+                    # Handle the three content-delta types.
                     elif event.type == "content_block_delta":
                         delta = event.delta
-                        # 第一种，普通文本：模型输出正文时，
-                        # 调用 _emit_text()。如果是普通交互，就打印；
-                        # 如果是 run_once()，就写入 _output_buffer。
+                        # For ordinary model text,
+                        # call _emit_text() to print interactive output
+                        # or append to _output_buffer during run_once().
                         if hasattr(delta, "text"):
                             if first_text:
                                 stop_spinner()
                                 self._emit_text("\n")
                                 first_text = False
                             self._emit_text(delta.text)
-                        #第二种，thinking 内容：
-                        #如果模型返回思考内容，也输出出来，并在开头加：[thinking]
+                        # Handle thinking content.
+                        # Prefix emitted thinking content with [thinking].
                         elif hasattr(delta, 'thinking'):
                             if first_text:
                                 stop_spinner()
                                 self._emit_text("\n  [thinking] ")
                                 first_text = False
                             self._emit_text(delta.thinking)
-                        #第三种，工具参数 JSON 片段：工具调用的参数不是一次性返回，
-                        # 而是一段一段返回，所以这里不断拼接到 input_json。
+                        # Tool arguments arrive as JSON fragments,
+                        # so accumulate them in input_json.
                         elif hasattr(delta, 'partial_json'):
                             tb = tool_blocks_by_index.get(event.index)
                             if tb:
                                 tb["input_json"] += _safe_utf8_text(delta.partial_json)
-                    #当一个 content block 结束：
-                    #如果结束的是之前记录的工具调用，就把拼好的 JSON 解析出来：
+                    # Handle the end of a content block.
+                    # Parse the accumulated JSON for a completed tool call.
                     elif event.type == "content_block_stop":
                         tb = tool_blocks_by_index.pop(event.index, None)
                         if tb and on_tool_block_complete:
@@ -1579,28 +1606,28 @@ class Agent:
                                 parsed = _json.loads(tb["input_json"] or "{}")
                             except Exception:
                                 parsed = {}
-                            #然后调用回调：
-                            #这个回调的作用通常是：工具调用一完整，
-                            # 就可以提前开始执行工具，不必等整条 assistant 消息全部结束。
+                            # Invoke the callback.
+                            # The callback can start a completed tool call
+                            # before the full assistant message finishes streaming.
                             on_tool_block_complete({
                                 "type": "tool_use", "id": _safe_utf8_text(tb["id"]),
                                 "name": _safe_utf8_text(tb["name"]), "input": _sanitize_for_utf8(parsed),
                             })
                 final_message = await stream.get_final_message()
 
-            #过滤思考的message（因为 thinking 内容一般不应该进入历史消息，否则后续上下文会变大，也可能不符合 API 消息格式要求。）
+            # Exclude thinking from history to reduce context and preserve API message validity.
             final_message.content = [b for b in final_message.content if b.type != "thinking"]
             return final_message
-#调用 _do()，如果遇到可重试错误，就由 _with_retry() 负责重试。
+# Use _with_retry() to retry transient errors from _do().
         return await _with_retry(_do)
 
-    #openAI后端
+    # OpenAI backend.
 
     async def _chat_openai(self, user_message:str) -> None:
         user_message = _safe_utf8_text(user_message)
         self._openai_messages.append({"role": "user", "content": user_message})
 
-        #预取句柄 MemoryPrefetch
+        # MemoryPrefetch handle.
         memory_prefetch: MemoryPrefetch | None = None
         if not self.is_sub_agent:
             sq = self._build_side_query()
@@ -1639,6 +1666,9 @@ class Agent:
             if not self.is_sub_agent:
                 start_spinner()
 
+            if self._check_budget()["exceeded"]:
+                break
+
             response = await self._call_openai_stream()
 
             if not self.is_sub_agent:
@@ -1667,6 +1697,9 @@ class Agent:
             budget = self._check_budget()
             if budget["exceeded"]:
                 print_info(f"Budget exceeded: {budget['reason']}")
+                for tc in tool_calls:
+                    self._openai_messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                                  "content": f"Tool execution skipped: {budget['reason']}"})
                 break
 
             oai_checked: list[dict] = []
@@ -1703,59 +1736,59 @@ class Agent:
                     self._confirmed_paths.add(perm["message"])
                 oai_checked.append({"tc": tc, "fn": fn_name, "inp": inp, "allowed": True})
 
-                oai_batches: list[dict] = []
-                for ct in oai_checked:
-                    safe = ct["allowed"] and ct["fn"] in CONCURRENCY_SAFE_TOOLS
-                    if safe and oai_batches and oai_batches[-1]["concurrent"]:
-                        oai_batches[-1]["items"].append(ct)
-                    else:
-                        oai_batches.append({"concurrent": safe, "items": [ct]})
+            oai_batches: list[dict] = []
+            for ct in oai_checked:
+                safe = ct["allowed"] and ct["fn"] in CONCURRENCY_SAFE_TOOLS
+                if safe and oai_batches and oai_batches[-1]["concurrent"]:
+                    oai_batches[-1]["items"].append(ct)
+                else:
+                    oai_batches.append({"concurrent": safe, "items": [ct]})
 
-                oai_context_break = False
-                for batch in oai_batches:
-                    if oai_context_break or self._aborted:
-                        break
+            oai_context_break = False
+            for batch in oai_batches:
+                if oai_context_break or self._aborted:
+                    break
 
-                    if batch["concurrent"]:
-                        async def _run_oai_safe(ct_item: dict) -> tuple[dict, str]:
-                            raw = await self._execute_tool_call(ct_item["fn"], ct_item["inp"])
-                            raw = _safe_utf8_text(raw)
-                            res = self._persist_large_result(ct_item["fn"], raw)
-                            print_tool_result(ct_item["fn"], res)
-                            return ct_item, res
+                if batch["concurrent"]:
+                    async def _run_oai_safe(ct_item: dict) -> tuple[dict, str]:
+                        raw = await self._execute_tool_call(ct_item["fn"], ct_item["inp"])
+                        raw = _safe_utf8_text(raw)
+                        res = self._persist_large_result(ct_item["fn"], raw)
+                        print_tool_result(ct_item["fn"], res)
+                        return ct_item, res
 
-                        results = await asyncio.gather(*[_run_oai_safe(ct) for ct in batch["items"]])
-                        for ct_item, res in results:
-                            self._record_tool_outcome(
-                                ct_item["fn"],
-                                not self._looks_like_tool_failure(ct_item["fn"], "", res),
-                            )
+                    results = await asyncio.gather(*[_run_oai_safe(ct) for ct in batch["items"]])
+                    for ct_item, res in results:
+                        self._record_tool_outcome(
+                            ct_item["fn"],
+                            not self._looks_like_tool_failure(ct_item["fn"], "", res),
+                        )
+                        self._openai_messages.append(
+                            {"role": "tool", "tool_call_id": ct_item["tc"]["id"], "content": res})
+                else:
+                    for ct in batch["items"]:
+                        if not ct["allowed"]:
                             self._openai_messages.append(
-                                {"role": "tool", "tool_call_id": ct_item["tc"]["id"], "content": res})
-                    else:
-                        for ct in batch["items"]:
-                            if not ct["allowed"]:
-                                self._openai_messages.append(
-                                    {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": ct["result"]})
-                                continue
+                                {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": ct["result"]})
+                            continue
 
-                            raw = await self._execute_tool_call(ct["fn"], ct["inp"])
-                            raw = _safe_utf8_text(raw)
-                            res = self._persist_large_result(ct["fn"], raw)
-                            print_tool_result(ct["fn"], res)
-                            self._record_tool_outcome(
-                                ct["fn"],
-                                not self._looks_like_tool_failure(ct["fn"], raw, res),
-                            )
+                        raw = await self._execute_tool_call(ct["fn"], ct["inp"])
+                        raw = _safe_utf8_text(raw)
+                        res = self._persist_large_result(ct["fn"], raw)
+                        print_tool_result(ct["fn"], res)
+                        self._record_tool_outcome(
+                            ct["fn"],
+                            not self._looks_like_tool_failure(ct["fn"], raw, res),
+                        )
 
-                            if self._context_cleared:
-                                self._context_cleared = False
-                                self._openai_messages.append({"role": "user", "content": res})
-                                oai_context_break = True
-                                break
+                        if self._context_cleared:
+                            self._context_cleared = False
+                            self._openai_messages.append({"role": "user", "content": res})
+                            oai_context_break = True
+                            break
 
-                            self._openai_messages.append(
-                                {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": res})
+                        self._openai_messages.append(
+                            {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": res})
 
             self._context_cleared = False
             self._refresh_runtime_system_prompt()
